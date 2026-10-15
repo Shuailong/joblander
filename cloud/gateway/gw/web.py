@@ -536,10 +536,15 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if user is None:
             return Response(status_code=401)
         bal = max(user.balance_usd, 0)
+        from gw import news
+        n, lg = news.latest(), lang(request)
         return {"email": user.email, "admin": user.email in settings.admins,
                 "balance_usd": round(bal, 4), "credit_usd": round(user.credit_usd, 4),
                 "spent_usd": round(user.spent_usd, 4), "low": bal < settings.low_balance_usd,
-                "request": store.latest_request(user.email)}
+                "request": store.latest_request(user.email),
+                # 最新公告（应用顶部横幅；用户关掉后按日期记在浏览器里，不再出现）
+                "news": {"date": n["date"], "tone": n["tone"], "title": n[lg][0],
+                         "url": f"/_gw/news?lang={lg}"} if n else None}
 
     @app.post("/_gw/credit-request")
     async def credit_request(request: Request):

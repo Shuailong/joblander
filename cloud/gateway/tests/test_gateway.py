@@ -259,7 +259,7 @@ def test_me_endpoint_and_usage_page(store):
     store.charge("a@x.com", "m-pro", 0, 0, 0.5)
     store.charge("a@x.com", "m-flash", 0, 0, 1.25)
     c = _client(store, _fly([]), _upstream([]), "a@x.com")
-    assert c.get("/_gw/me").json() == {"email": "a@x.com", "admin": False, "balance_usd": 0.25,
+    assert {k: v for k, v in c.get("/_gw/me").json().items() if k != "news"} == {"email": "a@x.com", "admin": False, "balance_usd": 0.25,
                                        "credit_usd": 2.0, "spent_usd": 1.75, "low": True, "request": None}
     assert _client(store, _fly([]), _upstream([])).get("/_gw/me").status_code == 401
     page = c.get("/_gw/account").text
@@ -1206,3 +1206,41 @@ def test_engine_treats_credit_exhausted_as_out_of_money_not_rate_limit():
     body = b'{"error":{"message":"Your credit balance is too low","type":"insufficient_quota","code":"credit_balance_exhausted"}}'
     e = _http_error(urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(body.replace(b'"insufficient_quota"', b'"requests"'))))
     assert not isinstance(e, RateLimited) and "额度耗尽" in str(e)
+
+
+def test_retention_counts_only_user_visits_and_reject_reasons_by_country(store):
+    import time as _t
+    from zoneinfo import ZoneInfo
+    from gw import bi
+    tz = ZoneInfo("Asia/Singapore")
+    now = _t.time()
+    _, key = store.create("a@x.com", 5.0)
+    store.db.execute("UPDATE users SET created_at=? WHERE email='a@x.com'", (now - 3 * 86400,))
+    store.charge("a@x.com", "m-pro", 1, 1, 0.01, feature="job:nightly_sourcing")      # 夜扫花的钱：不算回访
+    store.set_geo("a@x.com", "1.2.3.4", {"country": "US", "country_name": "美国"})
+    client = TestClient(create_meter_app(store, "sk", PRICES, httpx.AsyncClient(transport=httpx.MockTransport(_openai([])))))
+    evs = [{"name": "reject:location", "at": now}, {"name": "reject:location", "at": now}, {"name": "reject:seniority", "at": now},
+           {"name": "reject:Acme", "at": now}]                                          # 不在固定类别里：丢
+    assert client.post("/v1/events", headers={"Authorization": f"Bearer {key}"}, json={"events": evs}).json()["n"] == 3
+    b = bi.compute(store.admin_snapshot(0), tz, now)
+    d0, n, cells = next(r for r in b["retention"] if r[1] == 1)
+    assert cells[0] == (0, 1)                                                           # 只有夜扫：没回来
+    assert b["rejects"] == [("美国", {"location": 2, "seniority": 1})]
+    assert not any(k.startswith("reject:") for _, k, _, _ in b["features"])
+    store.create("boss@x.com", 2.0)
+    page = _client(store, _fly([]), _upstream([]), "boss@x.com").get("/_gw/admin").text
+    assert "否决原因" in page and "地点不对" in page and "Acme" not in page
+
+
+def test_me_carries_latest_news_in_users_language(store, monkeypatch):
+    from datetime import date
+    from gw import news
+    monkeypatch.setattr(news, "NEWS", [{"date": "2026-10-15", "tone": "ok", "zh": ("AI 服务已恢复", "x"), "en": ("AI is back", "x")}])
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 10, 16))}))
+    store.create("a@x.com", 2.0)
+    c = _client(store, _fly([]), _upstream([]), "a@x.com")
+    c.cookies.set("jl_lang", "en")
+    assert c.get("/_gw/me").json()["news"] == {"date": "2026-10-15", "tone": "ok", "title": "AI is back",
+                                               "url": "/_gw/news?lang=en"}
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 12, 1))}))
+    assert c.get("/_gw/me").json()["news"] is None

@@ -175,6 +175,23 @@ jlMe.then(me => {
   $('acct-hd').textContent = me.email;
   $('acct-admin').hidden = !me.admin;
   $('acct-low').hidden = $('acct-lowtag').hidden = !me.low;
+  // 网关的最新公告（故障恢复等）：顶部一条，可关掉；关掉的按日期记住
+  let seen = '';
+  try { seen = localStorage.getItem('jl_news_seen') || ''; } catch (e) {}
+  if (me.news && me.news.date !== seen) {
+    const bar = document.createElement('div');
+    bar.className = 'sentinel ' + (me.news.tone === 'warn' ? 'warn' : 'pass') + ' newsbar';
+    bar.style.margin = '0 0 12px';
+    const t = document.createElement('span');
+    t.textContent = me.news.date.slice(5) + ' · ' + me.news.title + ' ';
+    const a = document.createElement('a');
+    a.href = me.news.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = {{ _('详情')|jsq }} + ' →';
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'newsx'; x.setAttribute('aria-label', {{ _('关掉这条')|jsq }}); x.textContent = '×';
+    x.onclick = () => { bar.remove(); try { localStorage.setItem('jl_news_seen', me.news.date); } catch (e) {} };
+    bar.append(t, a, x);
+    document.querySelector('.main').prepend(bar);
+  }
   if (me.balance_usd <= 0.05) {
     const bar = document.createElement('div');
     bar.className = 'sentinel warn';
@@ -190,6 +207,29 @@ jlMe.then(me => {
 </script>
 {% endif %}
 <script>
+// 否决机会：先问一句为什么（一键），原因记在这条机会上；云端版另报一个固定类别给网关统计
+function rejectAsk(btn, file){
+  document.getElementById('rj-menu')?.remove();
+  const m = document.createElement('div');
+  m.id = 'rj-menu'; m.className = 'rj-menu'; m.setAttribute('role', 'menu');
+  const opts = [['location', {{ _('地点不对')|jsq }}], ['seniority', {{ _('级别不对')|jsq }}], ['role', {{ _('岗位方向不对')|jsq }}],
+                ['company', {{ _('不想去这家公司')|jsq }}], ['other', {{ _('其他 / 不说原因')|jsq }}]];
+  m.innerHTML = '<div class="rj-hd">' + {{ _('为什么否决？')|jsq }} + '</div>';
+  for (const [code, label] of opts) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.setAttribute('role', 'menuitem');
+    b.onclick = () => { m.remove(); post('/api/proposal/reject', {file, reason: code}, {btn, ok: {{ _('已否决')|jsq }}, reload: true}); };
+    m.append(b);
+  }
+  document.body.append(m);
+  const r = btn.getBoundingClientRect();
+  m.style.top = (scrollY + r.bottom + 6) + 'px';
+  m.style.left = Math.max(8, Math.min(scrollX + r.right - m.offsetWidth, scrollX + innerWidth - m.offsetWidth - 8)) + 'px';
+  m.querySelector('button').focus();
+  const close = e => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener('click', close, true); } };
+  setTimeout(() => document.addEventListener('click', close, true));
+  m.addEventListener('keydown', e => { if (e.key === 'Escape') { m.remove(); btn.focus(); } });
+}
 function acctMenu(ev){
   ev.stopPropagation();
   const btn = document.getElementById('acct-btn'), m = document.getElementById('acct-menu');

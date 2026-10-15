@@ -17,6 +17,8 @@ SKIP_PREFIX = ("/static", "/files/", "/wsdoc/", "/favicon")
 SKIP = {"GET /api/tasks", "GET /api/busy", "POST /api/tasks/dismiss", "POST /api/md/preview",
         "GET /api/company/jd_raw"}
 MAX_BUFFER = 2000
+# 否决机会时选的原因：只报固定类别（网关也只认这几个），用于看各地区的岗位为什么被拒
+REJECT_REASONS = ("location", "seniority", "role", "company", "other")
 FLUSH_EVERY = 60
 
 _buf: list[tuple[str, float]] = []
@@ -37,6 +39,13 @@ def record(method: str, route: str | None, now: float | None = None) -> None:
     with _lock:
         if len(_buf) < MAX_BUFFER:
             _buf.append((name, now or time.time()))
+
+
+def record_reject(reason: str, now: float | None = None) -> None:
+    if reason in REJECT_REASONS:
+        with _lock:
+            if len(_buf) < MAX_BUFFER:
+                _buf.append((f"reject:{reason}", now or time.time()))
 
 
 def drain() -> list[tuple[str, float]]:

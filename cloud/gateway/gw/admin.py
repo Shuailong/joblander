@@ -23,7 +23,7 @@ DAYS = 30
 PAGE = 10                                           # 每张表一页几条：超过就分页
 # 后台的查询参数：q 搜邮箱；其余是各表的页码（用户 / 被拦 / 额度申请 / 待登录邀请 / 反馈 / 发放 /
 # AI 失败 / 功能使用 / 回访 / 按模型 / 国家 / 城市）
-RET_KEYS = ("q", "pu", "pw", "pr", "pi", "pf", "pg", "pe", "pt", "pv", "pm", "pc", "py", "pb", "ps")
+RET_KEYS = ("q", "pu", "pw", "pr", "pi", "pf", "pg", "pe", "pt", "pv", "pm", "pc", "py", "pb", "ps", "pj")
 
 _STATUS = {"ready": "就绪", "asleep": "休眠", "new": "未开通", "provisioning": "开通中", "failed": "开通失败", "deleting": "删除中"}
 
@@ -520,6 +520,15 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
         for label, k, nu, nc in feat_rows) + '</table>' + feat_pg
                  if b["features"] else '<p class="empty">还没有使用记录</p>')
 
+    codes = list(bi.REJECT_LABELS)
+    rj_rows, rj_pg = paged(b["rejects"], "pj", "rejects")
+    rej_html = ('<table><tr><th>国家 / 地区</th>' + "".join(f'<th class="n">{_e(bi.REJECT_LABELS[c])}</th>' for c in codes)
+                + '<th class="n">合计</th></tr>' + "".join(
+                    f'<tr><td>{_e(country)}</td>' + "".join(f'<td class="n">{r.get(c, 0) or ""}</td>' for c in codes)
+                    + f'<td class="n">{sum(r.values())}</td></tr>' for country, r in rj_rows) + '</table>' + rj_pg
+                + '<p class="foot">用户在「否决」时选的原因；批量否决不计。国家取自此人最近一次登录的 IP。</p>'
+                if b["rejects"] else '<p class="empty">还没有否决原因记录：用户机器升级到新版后开始采集</p>')
+
     def cell(c):
         return '<td class="c dim">—</td>' if c is None else f'<td class="c">{c[0]}/{c[1]} · {c[0] / c[1] * 100:.0f}%</td>'
     ret_rows, ret_pg = paged(b["retention"], "pv", "retention")
@@ -812,11 +821,12 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 <div class="card" id="funnel"><h2>转化漏斗 <small>{since_note}</small></h2>{funnel_html}</div>
 <div class="grid2">
 <div class="card" id="features"><h2>功能使用 <small>近 {DAYS} 天 · 按用过的人数排序</small></h2>{feat_html}</div>
-<div class="card" id="retention"><h2>新用户回访 <small>按注册日 · 「—」= 还没到时间</small></h2>{ret_html}</div>
+<div class="card" id="retention"><h2>新用户回访 <small>按注册日 · 只算用户自己打开（夜扫等定时作业不算）· 「—」= 还没到时间</small></h2>{ret_html}</div>
 </div><div style="height:18px"></div>
 <div class="card" id="users"><h2>用户 <small>按最近活跃排序 · 余额低于 ${low_usd:g} 标红</small></h2>{users_html}</div>
 <div class="card" id="waitlist"><h2>被拦的登录 <small>邀请会给对方发邮件（排队慢慢发）· 勾选可批量，Shift 连选</small></h2>{wl_html}</div>
 <div class="card" id="invites"><h2>邀请 <small>已邀请、还没登录的人</small></h2>{invite_form}{pend_html}</div>
+<div class="card" id="rejects"><h2>否决原因 <small>按国家 · 岗位为什么被拒</small></h2>{rej_html}</div>
 <div class="card" id="featcost"><h2>按功能花费 <small>近 {DAYS} 天 · 引擎带来的功能标签</small></h2>{featcost_html}</div>
 <div class="card" id="sources"><h2>来源 <small>用户从哪来的</small></h2>{src_html}</div>
 <div class="card" id="models"><h2>按模型 <small>近 {DAYS} 天</small></h2>{model_html}</div>

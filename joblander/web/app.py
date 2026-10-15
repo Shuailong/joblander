@@ -1223,7 +1223,11 @@ def create_app(with_daemon: bool = True) -> FastAPI:
 
     @app.post("/api/proposal/reject")
     def api_reject(file: str = Form(...), reason: str = Form("")):
-        return reject_proposal(cfg, file, reason)
+        out = reject_proposal(cfg, file, reason)
+        from joblander import telemetry
+        if telemetry.enabled():
+            telemetry.record_reject(reason)                 # 只报固定类别，不报岗位
+        return out
 
     @app.post("/api/proposal/amend_apply")
     async def api_amend_apply(request: Request):
