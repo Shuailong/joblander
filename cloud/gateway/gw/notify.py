@@ -64,7 +64,8 @@ async def send_ai_alert(http: httpx.AsyncClient, api_key: str, to: str, *, sende
     """上游 AI 调用开始失败（限流、额度耗尽、网络）：告诉管理员，别等用户来报。"""
     if not (api_key and to):
         return False
-    hint = {"insufficient_quota": "The OpenAI account is out of credit — top up at platform.openai.com/settings/billing.",
+    out = "The OpenAI account is out of credit — top up at platform.openai.com/settings/billing."
+    hint = {"insufficient_quota": out, "credit_balance_exhausted": out,
             "rate_limit_exceeded": "OpenAI is rate-limiting the platform key — the app retries automatically; "
                                    "if it keeps happening, raise the usage tier."}.get(kind, "")
     body = (f"<p>Upstream AI calls are failing: <b>{status} {html.escape(kind)}</b> "

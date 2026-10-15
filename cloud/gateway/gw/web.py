@@ -477,6 +477,10 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
     async def privacy_page(request: Request, lang_q: str = Query("", alias="lang")):
         return pages.privacy(lang_q if lang_q in ("zh", "en") else lang(request))
 
+    @app.get("/_gw/news")
+    async def news_page(request: Request, lang_q: str = Query("", alias="lang")):
+        return pages.news_page(lang_q if lang_q in ("zh", "en") else lang(request))
+
     @app.post("/_gw/consent")
     async def give_consent(request: Request):
         email = current(request)

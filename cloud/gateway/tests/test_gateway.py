@@ -1180,3 +1180,29 @@ def test_source_recorded_on_first_login_only(store, monkeypatch):
     store.dismiss("stranger@x.com")
     store.delete_user("a@x.com")
     assert store.admin_snapshot(0)["sources"] == []
+
+
+def test_landing_shows_latest_news_and_news_page_lists_all(store, monkeypatch):
+    from datetime import date
+    from gw import news
+    monkeypatch.setattr(news, "NEWS", [
+        {"date": "2026-10-15", "tone": "ok", "zh": ("AI 服务已恢复", "正文<b>没扣额度</b>"), "en": ("AI is back", "Body")},
+        {"date": "2026-09-01", "tone": "info", "zh": ("旧公告", "旧"), "en": ("Old", "old")}])
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 10, 16))}))
+    c = _client(store, _fly([]), _upstream([]))
+    page = c.get("/").text
+    assert 'href="/_gw/news"' in page and "AI 服务已恢复" in page and "旧公告" not in page
+    allp = c.get("/_gw/news").text
+    assert "AI 服务已恢复" in allp and "<b>没扣额度</b>" in allp and "旧公告" in allp
+    assert "AI is back" in c.get("/_gw/news?lang=en").text
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 11, 30))}))
+    assert 'href="/_gw/news"' not in c.get("/").text                 # 过了 SHOW_DAYS 就不在登录页挂着
+
+
+def test_engine_treats_credit_exhausted_as_out_of_money_not_rate_limit():
+    import io, sys, pathlib, urllib.error
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+    from joblander.llm import RateLimited, _http_error
+    body = b'{"error":{"message":"Your credit balance is too low","type":"insufficient_quota","code":"credit_balance_exhausted"}}'
+    e = _http_error(urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(body.replace(b'"insufficient_quota"', b'"requests"'))))
+    assert not isinstance(e, RateLimited) and "额度耗尽" in str(e)

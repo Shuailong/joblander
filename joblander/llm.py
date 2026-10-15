@@ -48,7 +48,8 @@ def _http_error(e: urllib.error.HTTPError) -> LLMError:
     msg = f"{e.code}: {body[:300]}"
     if "platform_budget" in body:                # 平台当月总预算到顶：重试没用，也不是用户自己的额度
         return PlatformPaused("AI 服务暂停：平台本月的 AI 预算已用完，运营方已收到通知")
-    if "insufficient_quota" in body:             # 平台账户没钱了：重试没用，说清楚是谁的问题
+    # 平台账户没钱了（OpenAI 先后用过这两个错误码，后者是 429）：重试没用，说清楚是谁的问题
+    if "insufficient_quota" in body or "credit_balance_exhausted" in body:
         return LLMError("AI 服务暂时不可用：平台的 OpenAI 账户额度耗尽，运营方已收到告警"
                         if os.environ.get("JOBLANDER_GATEWAY_TOKEN")
                         else f"OpenAI 账户额度耗尽（insufficient_quota），请到 OpenAI 后台充值：{msg}")

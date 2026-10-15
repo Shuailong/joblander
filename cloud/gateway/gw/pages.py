@@ -148,6 +148,13 @@ html[lang=zh] .eyebrow{letter-spacing:.2em}
 .side{display:grid;place-items:center;padding:40px 28px;background:var(--bg)}
 .card{width:100%;max-width:410px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:26px 32px 26px;box-shadow:var(--shadow-lg)}
 .card .top{display:flex;justify-content:flex-end;gap:8px;margin-bottom:38px}
+.news{display:flex;align-items:center;gap:9px;margin:-14px 0 26px;padding:9px 12px;border-radius:11px;text-decoration:none;
+  font-size:13px;line-height:1.4;color:var(--ink-2);background:var(--surface-2);border:1px solid var(--line);transition:border-color .15s}
+.news:hover{border-color:var(--line-strong);color:var(--ink)}
+.news b{color:var(--ink);font-weight:600} .news .d{color:var(--ink-3);font-variant-numeric:tabular-nums;flex:none}
+.news .go{margin-left:auto;color:var(--ink-3);flex:none}
+.news .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}
+.news .dot.ok{background:#2E9E6B}.news .dot.warn{background:#D98A1C}
 .card h2{font-size:26px;font-weight:650;letter-spacing:-.02em;margin:0 0 6px}
 .card .sub{color:var(--ink-2);font-size:14.5px;margin:0 0 26px}
 .gbtn{display:flex;align-items:center;justify-content:center;gap:11px;height:48px;border-radius:11px;border:1px solid var(--line-strong);
@@ -196,6 +203,7 @@ LANDING_TEXT = {
                                                 ("3/5", "PM, Claims Automation", "Northwind Insure · MCF")],
    pv_stats=[("8", "活跃战线"), ("3", "本周面试"), ("1", "Offer")],
    fine='开源项目 · <a href="https://github.com/Shuailong/joblander">GitHub</a> · <a href="https://ailayoff.me">ailayoff.me</a>',
+   news_more="详情",
    welcome="欢迎", sub="登录进入你的作战室。", google="用 Google 登录",
    invite="内测邀请制：请用被邀请的 Google 账号登录。新用户送 AI 试用额度。",
    checks=["资料存在你独立的加密空间（新加坡）", "AI 经 OpenAI API 处理，不用于训练模型", "只起草、从不替你发送；随时导出或彻底删除"],
@@ -217,6 +225,7 @@ LANDING_TEXT = {
                                                               ("3/5", "PM, Claims Automation", "Northwind Insure · MCF")],
    pv_stats=[("8", "Active"), ("3", "Interviews this week"), ("1", "Offer")],
    fine='Open source · <a href="https://github.com/Shuailong/joblander">GitHub</a> · <a href="https://ailayoff.me">ailayoff.me</a>',
+   news_more="Details",
    welcome="Welcome", sub="Sign in to your war room.", google="Continue with Google",
    invite="Invite-only beta: sign in with the Google account you were invited with. New users get free AI credit.",
    checks=["Stored in your own encrypted space (Singapore)", "AI via the OpenAI API — never used for training",
@@ -247,6 +256,10 @@ def landing(lang: str = "zh") -> HTMLResponse:
         f'</div></figure>' for k, h, d in t["shots"])
     to, label = t["switch"]
     gh = "https://github.com/Shuailong/joblander/issues"
+    from gw import news
+    n = news.latest()
+    news_html = (f'<a class="news" href="/_gw/news"><span class="dot {n["tone"]}"></span><span class="d">{n["date"][5:]}</span>'
+                 f'<b>{n[lg][0]}</b><span class="go">{t["news_more"]} →</span></a>' if n else "")
     body = f"""<div class="signin">
 <section class="hero">
   <a class="brand" href="/"><img src="{LOGO}" alt=""><span>joblander<i>.</i></span></a>
@@ -265,6 +278,7 @@ def landing(lang: str = "zh") -> HTMLResponse:
   <div class="card">
     <div class="top"><a class="tbtn" href="/_gw/lang?to={to}">{icon('globe', 14)}{label}</a>
       <button class="tbtn" onclick="jlTheme()" title="{t['theme']}" aria-label="{t['theme']}">{icon('moon', 14)}</button></div>
+    {news_html}
     <h2>{t['welcome']}</h2>
     <p class="sub">{t['sub']}</p>
     <a class="gbtn" href="/auth/login">{GOOGLE_G}{t['google']}</a>
@@ -711,6 +725,34 @@ def privacy(lang: str = "zh") -> HTMLResponse:
 {t['body']}
 </div><script>{THEME_TOGGLE_JS}</script>"""
     return _doc(t["title"], body, PRIVACY_CSS, lang=lg)
+
+
+NEWS_CSS = PRIVACY_CSS + """
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}
+.dot.ok{background:#2E9E6B}.dot.warn{background:#D98A1C}
+.item{padding:20px 0;border-top:1px solid var(--line)} .item:first-of-type{border-top:0}
+.item h2{display:flex;align-items:center;gap:10px;margin:4px 0 8px}
+.item time{color:var(--ink-3);font-size:13px;font-variant-numeric:tabular-nums}
+.item p{margin:0;line-height:1.7}
+"""
+
+
+def news_page(lang: str = "zh") -> HTMLResponse:
+    from gw import news
+    lg = "en" if lang == "en" else "zh"
+    to, label = ("zh", "中文") if lg == "en" else ("en", "English")
+    items = "".join(f'<article class="item"><time>{n["date"]}</time><h2><span class="dot {n["tone"]}"></span>{n[lg][0]}</h2>'
+                    f'<p>{n[lg][1]}</p></article>' for n in news.NEWS)
+    title, back = ("公告", "返回登录") if lg == "zh" else ("Updates", "Back to sign-in")
+    body = f"""<div class="doc">
+<div class="top"><a href="/"><img src="{LOGO}" alt=""></a><b>joblander</b><span class="sp"></span>
+  <a class="tbtn" href="/_gw/news?lang={to}">{icon('globe', 14)}{label}</a>
+  <button class="tbtn" onclick="jlTheme()" aria-label="Theme">{icon('moon', 14)}</button></div>
+<h1>{title}</h1>
+{items or ('<p>暂无公告。</p>' if lg == 'zh' else '<p>No updates yet.</p>')}
+<p style="margin-top:28px"><a href="/">← {back}</a></p>
+</div><script>{THEME_TOGGLE_JS}</script>"""
+    return _doc(f"joblander · {title}", body, NEWS_CSS, lang=lg)
 
 
 def consent(lang: str = "zh") -> HTMLResponse:
