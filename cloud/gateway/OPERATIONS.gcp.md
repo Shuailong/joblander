@@ -160,7 +160,9 @@ deploy/gcp/gwcli.sh maintenance off
 ## 费用
 
 预算告警 50% / 90% / 100%。大头：Cloud SQL（高可用两台）、引擎常驻实例、负载均衡器；OpenAI 不在 GCP 账单里。
-省钱的旋钮：`engine_min_instances = 0`（代价：冷启动几秒）、`sql.tier` 降档（先在 staging 压测）。
+prod 现在是**精简版**（2026-10-17 定，估约 $170–230/月）：Cloud SQL `db-custom-1-3840` 单区、20 GB；引擎与计量
+`min_instances = 0`（冷启动几秒），网关常驻 1 个。整区故障时 Cloud SQL 不自动切换，按「恢复」一节从备份 / 时间点恢复。
+升档旋钮：`sql.high_availability = true`、`sql.tier` 升档、`engine_min_instances = 1`——先看账单与「慢请求」告警再动。
 
 ## 切流（Fly → GCP）
 

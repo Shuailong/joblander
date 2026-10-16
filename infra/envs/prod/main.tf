@@ -61,11 +61,14 @@ module "platform" {
   billing_account         = var.billing_account
   monthly_budget_usd      = var.monthly_budget_usd
   budget_currency         = var.budget_currency
+  # 精简版（2026-10-17 定，约 $170–230/月）：约 100 个用户的规模用不上高可用双机与引擎常驻。
+  # 升档旋钮：sql.tier / high_availability、engine_min_instances / meter_min_instances（先看账单与延迟再动）
   sql = {
-    tier              = "db-custom-2-8192"
-    high_availability = true
-    disk_gb           = 50
+    tier              = "db-custom-1-3840"
+    high_availability = false
+    disk_gb           = 20
   }
-  engine_min_instances = 1
+  engine_min_instances = 0
+  meter_min_instances  = 0
   deletion_protection  = true
 }
