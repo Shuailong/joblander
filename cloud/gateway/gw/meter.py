@@ -27,9 +27,11 @@ from gw.store import Store
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 # 使用记录只收「方法 + 路由模板」：路径里只许出现字母数字与 / _ - . { } :，挡住任何夹带内容的尝试
-EVENT_NAME = re.compile(r"(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_/{}:.\-]{0,100}")
+ROUTE = r"(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_/{}:.\-]{0,100}"
+# 另收否决机会时选的原因类别（固定几个，不含岗位或任何内容）
+EVENT_NAME = re.compile(ROUTE + r"|reject:(location|seniority|role|company|other)")
 # 功能标签：同样只收路由模板，或定时作业名（job:nightly_sourcing）；不合格式的当没带
-FEATURE_NAME = re.compile(EVENT_NAME.pattern + r"|job:[a-z_]{1,40}")
+FEATURE_NAME = re.compile(ROUTE + r"|job:[a-z_]{1,40}")
 BUDGET_LEVELS = (0.7, 0.9, 1.0)
 
 

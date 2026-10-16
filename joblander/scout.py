@@ -241,8 +241,9 @@ def intake(cfg, llm, raw_text: str, source_hint: str = "paste",
         fit = assess_fit(cfg, llm, lead, jd_text=raw_text)   # 来信原文常含 JD 要求
     except Exception:
         fit = {}
-    if not lead.get("comp_mentions") and lead.get("position"):
-        try:                                      # 对方没报薪资 → 补市场 band（决策要有数）
+    from joblander.region import singapore_market
+    if not lead.get("comp_mentions") and lead.get("position") and singapore_market(cfg):
+        try:                                      # 对方没报薪资 → 补市场 band（决策要有数；MCF 只有新加坡的数）
             from joblander.sourcing import market_band
             ref = market_band(lead["position"])
             if ref:

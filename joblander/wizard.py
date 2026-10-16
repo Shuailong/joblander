@@ -21,7 +21,8 @@ SKIP_MARK = ("08-events", "setup-skipped")
 
 # Analyst 硬依赖 fx；向导给一张默认表（→ SGD），用户日后可在 config 里改
 DEFAULT_FX = {"SGD": 1.0, "USD": 1.34, "EUR": 1.45, "GBP": 1.70, "RMB": 0.186,
-              "HKD": 0.172, "JPY": 0.0089, "AUD": 0.88}
+              "HKD": 0.172, "JPY": 0.0089, "AUD": 0.88, "INR": 0.0156, "CAD": 0.97, "MYR": 0.30,
+              "NZD": 0.80, "AED": 0.365, "CHF": 1.55}
 DEFAULT_DISCOUNT = {"light": 1.0, "medium": 0.5, "heavy": 0.0}
 
 BANK_SYSTEM = """你把一份旧简历拆成「战绩弹药库」初稿。弹药库是之后所有定制简历、面试 brief 的唯一事实来源，所以：
@@ -33,7 +34,7 @@ BANK_SYSTEM = """你把一份旧简历拆成「战绩弹药库」初稿。弹药
   - intent：一句话求职意向（中文），按最近一段经历的方向与级别推断
   - keywords：2–4 个英文岗位名，就是招聘网站上会挂的 job title（如 "Product Manager"、"Data Engineer"），
     贴合他最近的方向与资历；不要技能词、不要公司名
-  - locations：1–2 个城市（英文），按简历里最近的工作地点；看不出就给 ["Singapore"]
+  - locations：1–2 个城市（英文），按简历里最近的工作地点；看不出就给空数组
   - exclude：明显不合适的标题词（如资深候选人排除 "Intern"、"Junior"），没有就空数组
 只输出 JSON：
 {"profile": {"name": "...", "contact": [{"text": "...", "href": "..."}]},
@@ -197,10 +198,15 @@ def _guess_prefs(cfg, guess: dict) -> bool:
         return False
     save_prefs(cfg, {"intent": str(guess.get("intent") or "").strip(),
                      "keywords": keywords,
-                     "locations": clean(guess.get("locations"), 2) or ["Singapore"],
+                     "locations": clean(guess.get("locations"), 2) or [_default_location(cfg)],
                      "exclude": clean(guess.get("exclude"), 6),
                      "guessed": True})
     return True
+
+
+def _default_location(cfg) -> str:
+    from joblander.region import default_location
+    return default_location(cfg)
 
 
 def save_basics(cfg, target_tc: float, currency: str, redlines: list[str]) -> None:

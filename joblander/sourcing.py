@@ -68,18 +68,20 @@ def prefs_text(prefs: dict[str, Any]) -> str:
     return "\n".join(lines) or "（未配置偏好）"
 
 
-def search_links(prefs: dict[str, Any]) -> list[dict[str, str]]:
-    """无 API 渠道的深链（人工半自动）：按偏好拼好，一键打开自己搜。"""
+def search_links(prefs: dict[str, Any], default_loc: str = "Singapore",
+                 mcf: bool = True) -> list[dict[str, str]]:
+    """无 API 渠道的深链（人工半自动）：按偏好拼好，一键打开自己搜。MCF 只在新加坡市场给。"""
     out = []
-    loc = (prefs.get("locations") or ["Singapore"])[0]
+    loc = (prefs.get("locations") or [default_loc])[0]
     for kw in (prefs.get("keywords") or [])[:5]:
         q = urllib.parse.quote(kw)
         out.append({"label": f"LinkedIn 24h · {kw}",
                     "url": f"https://www.linkedin.com/jobs/search/?keywords={q}"
                            f"&location={urllib.parse.quote(loc)}&f_TPR=r86400"})
-        out.append({"label": f"MCF · {kw}",
-                    "url": f"https://www.mycareersfuture.gov.sg/search?search={q}"
-                           f"&sortBy=new_posting_date"})
+        if mcf:
+            out.append({"label": f"MCF · {kw}",
+                        "url": f"https://www.mycareersfuture.gov.sg/search?search={q}"
+                               f"&sortBy=new_posting_date"})
     return out
 
 
@@ -321,6 +323,11 @@ def source_mcf(cfg, llm, days: int = 2, limit_per_kw: int = 20,
     if not keywords:
         run.log.append("sourcing.mcf_skipped", "joblander.sourcing", {"reason": "no_keywords"})
         return []
+    from joblander.region import singapore_market
+    if not singapore_market(cfg, run.prefs):        # MCF 只有新加坡的岗：海外用户搜了只会被拒，还白花评分的钱
+        run.log.append("sourcing.mcf_skipped", "joblander.sourcing",
+                       {"reason": "not_singapore", "locations": run.prefs.get("locations")})
+        return []
     for kw in keywords:
         try:
             jobs = mcf_search(kw, limit=limit_per_kw)
@@ -431,7 +438,9 @@ def source_linkedin(cfg, llm, days: int = 2, pages_per_kw: int = 1,
         keywords = keywords[:max_keywords]
     if not features(cfg)["linkedin"] or not keywords:
         return []
-    loc = (run.prefs.get("locations") or ["Singapore"])[0]
+    from joblander.region import default_location
+    from joblander.targets import english_location
+    loc = english_location((run.prefs.get("locations") or [default_location(cfg)])[0])
     for kw in keywords:
         for page in range(pages_per_kw):
             try:

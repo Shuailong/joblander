@@ -11,6 +11,9 @@
   reset <email>                销毁该用户的 machine 与卷（数据不可恢复），下次登录按新用户重新开通
   maintenance on [说明] | off | status
                                维护模式（切流时用）：只有管理员能进，其他人看「正在搬家」；停发信、停每日汇总、停叫醒 / 挂起
+  reclaim [--dry-run] [--idle N] [--ghost N]
+                               （仅 Fly 形态）回收闲置机器（只删机器、留卷，回来时按原卷重新开通）；默认按 RECLAIM_IDLE_DAYS / RECLAIM_GHOST_DAYS
+  mail-ready <email>...        给开通失败（如撞上机器上限）的人发「现在可以用了」，并把状态改回可重试
 """
 
 from __future__ import annotations
@@ -105,6 +108,17 @@ def main(argv: list[str]) -> None:
                   f"[{f['lang']}] {f['page']} {'✉' if f['emailed'] else '·'}\n    {f['message'][:300]}")
     elif cmd == "reset":
         asyncio.run(_reset(store, args[0]))
+    elif cmd == "reclaim":
+        asyncio.run(_reclaim(store, args))
+    elif cmd == "mail-ready":
+        for e in args:
+            u = store.get(e)
+            if u is None:
+                print(f"{e}: 不存在"); continue
+            if u.status == "failed":                       # 下次访问自动重试开通（已建的卷照用）
+                store.set_status(e, "new")
+            store.enqueue_mail(e, "space_ready", store.mail_lang(e))
+            print(f"{e}: 已排进发信队列")
     else:
         print(__doc__)
 
@@ -133,6 +147,35 @@ async def _upgrade(store: Store, image: str) -> None:
         await fly.update_machine(u.machine_id, cfg)
         print(f"{u.email}: → {image}")
 
+
+
+async def _reclaim(store: Store, args: list[str]) -> None:
+    import time
+    from zoneinfo import ZoneInfo
+    opt = lambda k, d: int(args[args.index(k) + 1]) if k in args else d          # noqa: E731
+    idle = opt("--idle", int(os.environ.get("RECLAIM_IDLE_DAYS", "7")))
+    ghost = opt("--ghost", int(os.environ.get("RECLAIM_GHOST_DAYS", "3")))
+    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+    emails = store.reclaim_candidates(time.time(), ZoneInfo(os.environ.get("TIMEZONE", "Asia/Singapore")),
+                                      idle, ghost, keep=admins)
+    if "--dry-run" in args:
+        for e in emails:
+            print(f"  {e}")
+        print(f"会回收 {len(emails)} 台（--dry-run，没动手）")
+        return
+    fly = Fly(os.environ["FLY_API_TOKEN"], os.environ.get("USER_APP", "joblander-users"),
+              os.environ.get("FLY_REGION", "sin"))
+    n = 0
+    for e in emails:
+        u = store.get(e)
+        try:
+            await fly.destroy_machine(u.machine_id)
+        except Exception as err:                                    # noqa: BLE001
+            print(f"{e}: 删机器失败 {str(err)[:120]}"); continue
+        store.release_machine(e)
+        n += 1
+        print(f"{e}: 已回收（卷 {u.volume_id} 保留）")
+    print(f"共回收 {n} 台")
 
 
 async def _reset(store: Store, email: str) -> None:

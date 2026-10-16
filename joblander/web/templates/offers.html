@@ -15,7 +15,7 @@
 <tr class="orow">
   <td><input name="name" value="{{ o.name }}"></td>
   <td><input name="base_monthly" type="number" value="{{ o.base_monthly }}" style="width:90px"></td>
-  <td><input name="currency" value="{{ o.currency or 'SGD' }}" style="width:60px"></td>
+  <td><input name="currency" value="{{ o.currency or cur_default }}" style="width:60px"></td>
   <td><input name="bonus_months" type="number" step="0.5" value="{{ o.bonus_months or 0 }}" style="width:60px"></td>
   <td><input name="bonus_pct" type="number" step="1" value="{{ o.bonus_pct or 0 }}" style="width:60px"></td>
   <td><input name="equity_face_annual" type="number" value="{{ o.equity_face_annual or 0 }}" style="width:90px"></td>
@@ -55,13 +55,13 @@
 function addRow(){
   const tpl = document.querySelector('.orow');
   const tr = tpl ? tpl.cloneNode(true) : rowFromScratch();
-  tr.querySelectorAll('input').forEach(i=>{ if(i.type==='checkbox') i.checked=false; else i.value = i.name==='currency'?'SGD':(i.name==='equity_tier'?'heavy':(i.type==='number'?'0':'')); });
+  tr.querySelectorAll('input').forEach(i=>{ if(i.type==='checkbox') i.checked=false; else i.value = i.name==='currency'?'{{ cur_default }}':(i.name==='equity_tier'?'heavy':(i.type==='number'?'0':'')); });
   document.getElementById('otable').appendChild(tr);
 }
 function rowFromScratch(){
   const tr = document.createElement('tr'); tr.className='orow';
   tr.innerHTML = `<td><input name="name"></td><td><input name="base_monthly" type="number" style="width:90px"></td>
-  <td><input name="currency" value="SGD" style="width:60px"></td><td><input name="bonus_months" type="number" step="0.5" value="0" style="width:60px"></td>
+  <td><input name="currency" value="{{ cur_default }}" style="width:60px"></td><td><input name="bonus_months" type="number" step="0.5" value="0" style="width:60px"></td>
   <td><input name="bonus_pct" type="number" value="0" style="width:60px"></td><td><input name="equity_face_annual" type="number" value="0" style="width:90px"></td>
   <td><input name="equity_tier" value="heavy" style="width:70px"></td><td style="text-align:center"><input name="bonus_guaranteed" type="checkbox" style="width:auto"></td>
   <td><input name="notes"></td><td><button class="btn danger" onclick="this.closest('tr').remove()">✕</button></td>`;

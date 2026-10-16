@@ -260,6 +260,20 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         return await call_next(request)
 
     @app.middleware("http")
+    async def _home_country(request, call_next):
+        """云端版：网关按登录 IP 推算的国家（x-joblander-country）记进配置一次，搜岗地点、币种等默认值按它定；
+        用户自己填的地点偏好永远优先。本地版没有这个头，照旧按新加坡。"""
+        c = (request.headers.get("x-joblander-country") or "").upper()
+        from joblander import runtime
+        if runtime.is_cloud() and len(c) == 2 and c.isalpha() and not cfg.raw.get("home_country"):
+            from joblander.config import update_config
+            try:
+                update_config(cfg, {"home_country": c})
+            except OSError:
+                pass
+        return await call_next(request)
+
+    @app.middleware("http")
     async def _ui_lang(request, call_next):
         """界面语言：设置里选过的优先，否则跟浏览器。contextvar 随请求走，模板与报错都读它。"""
         from joblander.web import i18n
@@ -407,6 +421,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         redlines = [_re.sub(r"\\(.)", r"\1", p) for p in (rule or {}).get("patterns", [])]
         return tpl.TemplateResponse(request, "settings.html", ctx(
             "set", st=wizard.status(cfg), quote=pol.get("quote_input") or {},
+            cur_default=__import__("joblander.region", fromlist=["x"]).default_currency(cfg),
             currencies=list(wizard.DEFAULT_FX), redlines="\n".join(redlines),
             features=wizard.features(cfg), advanced=bool(advanced),
             **(_system_ctx() if advanced else {})))
@@ -679,16 +694,17 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                 "kb": round(p.stat().st_size / 1024) if p.exists() else 0,
                 "mtime": datetime.fromtimestamp(p.stat().st_mtime, SGT)
                          .strftime("%Y-%m-%d") if p.exists() else ""})
+        from joblander.region import default_location, singapore_market
         from joblander.sourcing import _profile_digest
         return tpl.TemplateResponse(request, "sourcing.html", ctx(
             "src", good=good, low=low, total=len(leads), prefs=prefs, targets=targets,
             target_n=sum(len(g["items"]) for g in targets),
-            links=search_links(prefs), profile_files=profile_files, bank=bank,
+            links=search_links(prefs, default_location(cfg), singapore_market(cfg, prefs)), profile_files=profile_files, bank=bank,
             target_status=load_status(cfg),
             digest_chars=len(_profile_digest(cfg)),
             li_last=li_last, tg_last=tg_last,
             gmail_last=(state.get("last.gmail_scan") or "")[:16].replace("T", " "),
-            mcf_last=mcf_last))
+            mcf_last=mcf_last, mcf_on=singapore_market(cfg, prefs)))
 
     @app.get("/company/{page_id}", response_class=HTMLResponse)
     def company_page(request: Request, page_id: str):
@@ -1105,7 +1121,8 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                 snaps = []
                 _log().append("offers.compare_failed", "joblander.web", {"error": str(e)})
         return tpl.TemplateResponse(request, "offers.html",
-                                    ctx("pipe", offers=offers, snaps=snaps))
+                                    ctx("pipe", offers=offers, snaps=snaps,
+                                        cur_default=__import__("joblander.region", fromlist=["x"]).default_currency(cfg)))
 
     @app.get("/files/{rel:path}")
     def serve_file(rel: str):
@@ -1214,7 +1231,11 @@ def create_app(with_daemon: bool = True) -> FastAPI:
 
     @app.post("/api/proposal/reject")
     def api_reject(file: str = Form(...), reason: str = Form("")):
-        return reject_proposal(cfg, file, reason)
+        out = reject_proposal(cfg, file, reason)
+        from joblander import telemetry
+        if telemetry.enabled():
+            telemetry.record_reject(reason)                 # 只报固定类别，不报岗位
+        return out
 
     @app.post("/api/proposal/amend_apply")
     async def api_amend_apply(request: Request):

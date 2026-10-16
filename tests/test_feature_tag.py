@@ -70,3 +70,24 @@ def test_search_threads_keep_feature(monkeypatch):
     finally:
         FEATURE.reset(tok)
     assert seen == ["POST /api/company/research"]
+
+
+def test_reject_reason_is_kept_and_reported_as_fixed_category(tmp_path, monkeypatch):
+    import json
+    from joblander import telemetry
+    from tests.test_cloud_ui import _client
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://meter/v1")
+    c = _client(tmp_path, monkeypatch, cloud=True)
+    props = tmp_path / "ws" / "07-proposals"
+    props.mkdir(parents=True, exist_ok=True)
+    seen = {}
+    monkeypatch.setattr("joblander.web.app.reject_proposal",
+                        lambda cfg, f, reason: seen.update(f=f, reason=reason) or {"rejected": f})
+    telemetry.drain()
+    assert c.post("/api/proposal/reject", data={"file": "p1.json", "reason": "location"}).status_code == 200
+    assert c.post("/api/proposal/reject", data={"file": "p2.json", "reason": "batch: low-fit/noise"}).status_code == 200
+    names = [n for n, _ in telemetry.drain()]
+    assert names.count("reject:location") == 1 and not any("batch" in n or "p1" in n for n in names)
+    assert seen["reason"] == "batch: low-fit/noise"
+    html = c.get("/sourcing").text
+    assert "rejectAsk(" in html and "为什么否决" in html

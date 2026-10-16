@@ -94,6 +94,10 @@ svg.i{flex:none;vertical-align:-3px}
 .acct-btn .lowdot{position:absolute;left:24px;top:5px;width:8px;height:8px;border-radius:50%;background:#F0B34A;box-shadow:0 0 0 2px var(--brand-bg)}
 .acct-menu{position:fixed;z-index:60;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:6px;
   box-shadow:var(--shadow-lg,0 12px 32px rgba(0,0,0,.18));font-size:13.5px}
+.rj-menu{position:absolute;z-index:60;min-width:200px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:var(--shadow-lg, 0 12px 32px rgba(0,0,0,.14))}
+.rj-menu .rj-hd{padding:6px 10px 6px;font-size:12px;color:var(--ink-3)}
+.rj-menu button{display:block;width:100%;text-align:left;padding:7px 10px;border:0;border-radius:8px;background:none;color:var(--ink-2);font:inherit;font-size:13.5px;cursor:pointer}
+.rj-menu button:hover,.rj-menu button:focus-visible{background:var(--surface-2);color:var(--ink);outline:none}
 .acct-menu .hd{padding:6px 10px 8px;font-size:12px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acct-menu a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--ink-2);white-space:nowrap}
 .main h2[id]{scroll-margin-top:84px}   /* 锚点跳转别被 sticky 顶栏盖住 */
@@ -205,6 +209,8 @@ td .pos{color:var(--ink-2);font-size:12.5px}
 .sentinel{font-size:12.5px;border-radius:var(--radius-sm);padding:8px 12px;margin-top:8px;white-space:pre-wrap;border:1px solid transparent}
 .sentinel.warn{background:var(--amber-soft);color:var(--amber);border-color:color-mix(in srgb,var(--amber) 22%,transparent)}
 .sentinel.pass{background:var(--green-soft);color:var(--green);border-color:color-mix(in srgb,var(--green) 22%,transparent)}
+.newsbar{display:flex;align-items:center;gap:6px;white-space:normal}.newsbar a{color:inherit;text-decoration:underline}
+.newsx{margin-left:auto;border:0;background:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 4px;opacity:.7}.newsx:hover{opacity:1}
 .sentinel.block{background:var(--red-soft);color:var(--red);border-color:color-mix(in srgb,var(--red) 22%,transparent)}
 .facts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .facts .f{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 13px;box-shadow:var(--shadow-sm)}

@@ -36,7 +36,7 @@ GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
 # 逐跳头不转发；cookie 是网关自己的登录态，不给用户 machine
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
        "trailer", "transfer-encoding", "upgrade", "host", "cookie", "content-length",
-       "x-joblander-gateway", "x-joblander-set-lang",
+       "x-joblander-gateway", "x-joblander-set-lang", "x-joblander-country",
        "x-joblander-tenant-token", "x-serverless-authorization",   # 只能由网关自己填，客户端带来的一律丢
        "x-joblander-analytics"}
 
@@ -67,6 +67,8 @@ class Settings:
     mail_idle_s: float = 3       # 队列空着时多久看一次
     leader: object | None = None # 多实例（GCP）：只有拿到领头锁的实例跑发信与每日汇总；None = 单实例
     events: object | None = None # 隐私 v2 的会话事件（gw.events.SessionEvents）；None = 不采集
+    reclaim_idle_days: int = 0   # （Fly）注册满这么多天、这么久没自己打开过 → 回收机器（留卷）；0 = 不回收
+    reclaim_ghost_days: int = 0  # （Fly）注册满这么多天、一次 AI 都没用过、这么久没来 → 回收；0 = 不回收
     monthly_budget_usd: float = 0.0   # 全平台每月 AI 预算（计量口按它熔断）；0 = 不设上限
 
 
@@ -179,6 +181,40 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if settings.idle_minutes:
             app.state.sleeper_task = asyncio.create_task(sleeper.run())
     app.router.on_startup.append(start_sleeper)
+
+    # ---------- 回收闲置机器：机器数跟着活跃人数走，而不是跟着注册人数涨（Fly 账户有机器数上限） ----------
+
+    async def reclaim_once(now: float | None = None) -> list[str]:
+        gone = []
+        for email in store.reclaim_candidates(now or time.time(), ZoneInfo(settings.timezone),
+                                              settings.reclaim_idle_days, settings.reclaim_ghost_days,
+                                              keep=settings.admins | set(provisioning)):
+            u = store.get(email)
+            try:
+                await fly.destroy_machine(u.machine_id)
+            except Exception as e:                              # noqa: BLE001  删不掉下轮再试
+                log.warning("reclaim %s failed: %s", email[:3] + "***", str(e)[:200])
+                continue
+            store.release_machine(email)
+            sleeper.asleep.discard(email)
+            gone.append(email)
+        if gone:
+            log.info("reclaimed %d idle machine(s)", len(gone))
+        return gone
+    app.state.reclaim_once = reclaim_once
+
+    async def reclaim_loop() -> None:
+        while True:
+            try:
+                await reclaim_once()
+            except Exception as e:                              # noqa: BLE001
+                log.warning("reclaim loop: %s", str(e)[:200])
+            await asyncio.sleep(3600)
+
+    async def start_reclaim():
+        if settings.reclaim_idle_days or settings.reclaim_ghost_days:
+            app.state.reclaim_task = asyncio.create_task(reclaim_loop())
+    app.router.on_startup.append(start_reclaim)
 
     from gw.geo import Geo, client_ip
     geo = Geo(settings.geoip_db)
@@ -507,7 +543,7 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             return Response(status_code=401)
         if needs_consent(user):
             return {"status": "consent", "stage": 0}
-        if user.status in ("new", "failed") and email not in provisioning:
+        if user.status in ("new", "failed", "released") and email not in provisioning:
             kick_provision(user)
         stage = (3 if user.status == "ready" else 0 if user.status == "resetting"
                  else 2 if user.machine_id else 1 if user.volume_id else 0)
@@ -556,6 +592,11 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
     @app.get("/_gw/privacy")
     async def privacy_page(request: Request, lang_q: str = Query("", alias="lang")):
         return pages.privacy(lang_q if lang_q in ("zh", "en") else lang(request))
+
+    @app.get("/_gw/changelog")
+    @app.get("/_gw/news")
+    async def news_page(request: Request, lang_q: str = Query("", alias="lang")):
+        return pages.news_page(lang_q if lang_q in ("zh", "en") else lang(request))
 
     @app.post("/_gw/consent")
     async def give_consent(request: Request):
@@ -627,10 +668,15 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if user is None:
             return Response(status_code=401)
         bal = max(user.balance_usd, 0)
+        from gw import news
+        n, lg = news.latest(), lang(request)
         out = {"email": user.email, "admin": user.email in settings.admins,
                "balance_usd": round(bal, 4), "credit_usd": round(user.credit_usd, 4),
                "spent_usd": round(user.spent_usd, 4), "low": bal < settings.low_balance_usd,
-               "request": store.latest_request(user.email)}
+               "request": store.latest_request(user.email),
+               # 最新公告（应用顶部横幅；用户关掉后按日期记在浏览器里，不再出现）
+               "news": {"date": n["date"], "tone": n["tone"], "title": n[lg][0],
+                        "url": f"/_gw/news?lang={lg}"} if n else None}
         if v2():
             out["analytics"] = analytics_state(user)
         return out
@@ -898,12 +944,12 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if user.status == "deleting":
             return RedirectResponse("/auth/logout", status_code=302)
         if user.status != "ready":
-            if user.status in ("new", "failed") and email not in provisioning:
+            back = user.status == "released"                     # 机器被回收过、卷还在：回来的人
+            if user.status in ("new", "failed", "released") and email not in provisioning:
                 kick_provision(user)
             if request.method != "GET" or path.startswith("api/"):
                 return Response(status_code=503)
-            return pages.waiting(first_time=not user.machine_id or user.status == "resetting",
-                                 lang=lang(request))
+            return pages.waiting(first_time=not back, back=back, lang=lang(request))
 
         day = datetime.now(ZoneInfo(settings.timezone)).strftime("%Y-%m-%d")
         if (email, day) not in seen_days:                      # 每人每天写一次库：后台的活跃曲线
@@ -925,6 +971,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             headers["x-joblander-analytics"] = "on" if allowed else "off"
             if allowed and settings.events is not None and request.method == "GET" and user.volume_id:
                 settings.events.on_request(user.volume_id, request)
+        if country := store.country(email):                     # 引擎按所在国家定默认值（搜岗地点、币种）
+            headers["x-joblander-country"] = country
         chosen = request.cookies.get("jl_lang_set")
         if chosen in ("zh", "en"):
             headers["x-joblander-set-lang"] = chosen

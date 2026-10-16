@@ -321,7 +321,9 @@ def diligence(cfg, llm, company: str, context: str = "", jd_text: str = "",
 
     # MCF 结构化薪酬证据（不算喂料——零输入照样盲扫）：搜不到就算了，不阻塞
     pos = re.search(r"目标岗位：([^；;]+)", context or "")
-    mcf = _mcf_salary_page(company, position=pos.group(1).strip() if pos else "")
+    from joblander.region import singapore_market
+    mcf = (_mcf_salary_page(company, position=pos.group(1).strip() if pos else "")
+           if singapore_market(cfg) else None)      # 新加坡政府挂牌薪资：别的市场用不上
     if mcf is not None:
         pages.append(mcf)
 

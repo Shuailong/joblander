@@ -34,7 +34,7 @@
   <div style="display:flex;gap:8px">
     <input id="su-tc" type="number" min="0" step="1000" value="{{ quote.amount or '' }}" placeholder="{{ _('例如 250000') }}" style="max-width:200px">
     <select id="su-cur" style="max-width:110px">
-      {% for c in currencies %}<option {{ 'selected' if c == (quote.currency or 'SGD') }}>{{ c }}</option>{% endfor %}
+      {% for c in currencies %}<option {{ 'selected' if c == (quote.currency or cur_default) }}>{{ c }}</option>{% endfor %}
     </select>
   </div>
   <div class="note">{{ _('对外报价的锚点。Offer 对比按它算差距，屏幕上只显示百分比。') }}</div>

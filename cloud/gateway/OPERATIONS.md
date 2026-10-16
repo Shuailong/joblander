@@ -83,7 +83,7 @@ cd cloud/gateway && fly deploy -a joblander-gw --ha=false
 
 ### 改了引擎（`joblander/`，用户机器跑的那部分）
 
-vN 取比上一次大一的数字（截至 2026-10-13 线上是 v25）：
+vN 取比上一次大一的数字（截至 2026-10-16 线上是 v28）：
 
 ```bash
 fly deploy --build-only --push -c deploy/fly.users.toml --image-label vN .
@@ -98,6 +98,26 @@ $GW "python -m gw.cli upgrade registry.fly.io/joblander-users:vN"               
 
 推到 `main` 即自动发布（Vercel）。**不要**用 `vercel --prod`，会弄丢访问统计。发布后确认 `https://ailayoff.me/_vercel/insights/script.js` 返回 200。
 
+## 公告与更新日志（登录页「news」入口、/_gw/changelog）
+
+故障恢复、新功能、用户感知得到的重要改进时发一条（`kind`：new / better / status；后台与运维改动不写）：在 `cloud/gateway/gw/news.py` 的 `NEWS` 最前面插一条（日期、`tone`：ok / warn / info、中英标题与正文），
+然后只部署网关。登录卡片顶部显示最新一条（14 天后自动不再显示），`/_gw/news` 列出全部。
+
+## 回收闲置机器（Fly 账户有机器数上限）
+
+每个用户独占一台机器 + 一块卷；Fly 账户的机器数有上限（2026-10-16 撞上过：约 100 台，新用户开通 422 `machine limit`）。
+网关每小时自动回收：注册满 `RECLAIM_IDLE_DAYS`（默认 7）天且这么久没自己打开过，或注册满 `RECLAIM_GHOST_DAYS`（默认 3）天、
+一次 AI 都没用过、这么久没来过——**只删机器、留卷**，状态记为 `released`。人回来时网关按原卷重新开通（等待页写「欢迎回来」，
+约半分钟到一分钟），数据不动；回收期间他的夜扫 / 晨报不跑。两个变量设 0 = 不回收。管理员永不回收。
+
+```bash
+$GW "python -m gw.cli reclaim --dry-run"        # 先看会回收谁
+$GW "python -m gw.cli reclaim"                  # 立即回收（不等每小时那轮）
+$GW "python -m gw.cli mail-ready a@x.com ..."   # 开通失败（如撞上限）的人：改回可重试 + 发「现在可以用了」
+```
+
+撞上限时连 `fly deploy` 网关都会失败（更新机器也算），先回收腾出名额再部署。
+
 ## 配置（网关 secrets）
 
 用 `fly secrets set -a joblander-gw KEY=...` 设置，`fly secrets list -a joblander-gw` 只看名字不看值。
@@ -110,6 +130,7 @@ $GW "python -m gw.cli upgrade registry.fly.io/joblander-users:vN"               
 | `DIGEST_AT` | 每日汇总几点发，默认 `09:00`（网关时区）；设空 = 不发 |
 | `RESEND_API_KEY` | 发邮件用；不设则不发信（记录照存，用命令查） |
 | `MAIL_FROM` | 发件人，如 `joblander <hello@ailayoff.me>`；域名须在 Resend 验证过。不设 = 不给用户发信 |
+| `RECLAIM_IDLE_DAYS` / `RECLAIM_GHOST_DAYS` | 回收闲置机器的天数，默认 7 / 3；0 = 不回收（见上节） |
 | `MONTHLY_BUDGET_USD` | 全平台每月 AI + 搜索预算（美元，按网关时区的自然月）。到 70% / 90% 各邮件告警一次，到 100% **所有人**的 AI 与搜索暂停（引擎提示「平台本月预算已用完」），调大或下月自动恢复。默认 0 = 不设上限 |
 | `LOW_BALANCE_USD` | 额度提醒线，默认 0.5 |
 | `FREE_CREDIT_USD` | 新用户赠送额度，默认 2 |

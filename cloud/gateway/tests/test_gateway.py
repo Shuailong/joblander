@@ -259,7 +259,7 @@ def test_me_endpoint_and_usage_page(store):
     store.charge("a@x.com", "m-pro", 0, 0, 0.5)
     store.charge("a@x.com", "m-flash", 0, 0, 1.25)
     c = _client(store, _fly([]), _upstream([]), "a@x.com")
-    assert c.get("/_gw/me").json() == {"email": "a@x.com", "admin": False, "balance_usd": 0.25,
+    assert {k: v for k, v in c.get("/_gw/me").json().items() if k != "news"} == {"email": "a@x.com", "admin": False, "balance_usd": 0.25,
                                        "credit_usd": 2.0, "spent_usd": 1.75, "low": True, "request": None}
     assert _client(store, _fly([]), _upstream([])).get("/_gw/me").status_code == 401
     page = c.get("/_gw/account").text
@@ -1221,3 +1221,143 @@ def test_source_recorded_on_first_login_only(store, monkeypatch):
     store.dismiss("stranger@x.com")
     store.delete_user("a@x.com")
     assert store.admin_snapshot(0)["sources"] == []
+
+
+def test_landing_shows_latest_news_and_news_page_lists_all(store, monkeypatch):
+    from datetime import date
+    from gw import news
+    monkeypatch.setattr(news, "NEWS", [
+        {"date": "2026-10-15", "tone": "ok", "zh": ("AI 服务已恢复", "正文<b>没扣额度</b>"), "en": ("AI is back", "Body")},
+        {"date": "2026-09-01", "tone": "info", "zh": ("旧公告", "旧"), "en": ("Old", "old")}])
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 10, 16))}))
+    c = _client(store, _fly([]), _upstream([]))
+    page = c.get("/").text
+    assert 'class="news"' in page and "AI 服务已恢复" in page and "旧公告" not in page
+    allp = c.get("/_gw/news").text
+    assert "AI 服务已恢复" in allp and "<b>没扣额度</b>" in allp and "旧公告" in allp
+    assert "AI is back" in c.get("/_gw/news?lang=en").text
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 11, 30))}))
+    assert 'class="news"' not in c.get("/").text                     # 过了 SHOW_DAYS 就不在登录页挂着（页脚的更新日志链接还在）
+
+
+def test_engine_treats_credit_exhausted_as_out_of_money_not_rate_limit():
+    import io, sys, pathlib, urllib.error
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+    from joblander.llm import RateLimited, _http_error
+    body = b'{"error":{"message":"Your credit balance is too low","type":"insufficient_quota","code":"credit_balance_exhausted"}}'
+    e = _http_error(urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(body.replace(b'"insufficient_quota"', b'"requests"'))))
+    assert not isinstance(e, RateLimited) and "额度耗尽" in str(e)
+
+
+def test_retention_counts_only_user_visits_and_reject_reasons_by_country(store):
+    import time as _t
+    from zoneinfo import ZoneInfo
+    from gw import bi
+    tz = ZoneInfo("Asia/Singapore")
+    now = _t.time()
+    _, key = store.create("a@x.com", 5.0)
+    store.db.execute("UPDATE users SET created_at=? WHERE email='a@x.com'", (now - 3 * 86400,))
+    store.charge("a@x.com", "m-pro", 1, 1, 0.01, feature="job:nightly_sourcing")      # 夜扫花的钱：不算回访
+    store.set_geo("a@x.com", "1.2.3.4", {"country": "US", "country_name": "美国"})
+    client = TestClient(create_meter_app(store, "sk", PRICES, httpx.AsyncClient(transport=httpx.MockTransport(_openai([])))))
+    evs = [{"name": "reject:location", "at": now}, {"name": "reject:location", "at": now}, {"name": "reject:seniority", "at": now},
+           {"name": "reject:Acme", "at": now}]                                          # 不在固定类别里：丢
+    assert client.post("/v1/events", headers={"Authorization": f"Bearer {key}"}, json={"events": evs}).json()["n"] == 3
+    b = bi.compute(store.admin_snapshot(0), tz, now)
+    d0, n, cells = next(r for r in b["retention"] if r[1] == 1)
+    assert cells[0] == (0, 1)                                                           # 只有夜扫：没回来
+    assert b["rejects"] == [("美国", {"location": 2, "seniority": 1})]
+    assert not any(k.startswith("reject:") for _, k, _, _ in b["features"])
+    store.create("boss@x.com", 2.0)
+    page = _client(store, _fly([]), _upstream([]), "boss@x.com").get("/_gw/admin").text
+    assert "否决原因" in page and "地点不对" in page and "Acme" not in page
+
+
+def test_me_carries_latest_news_in_users_language(store, monkeypatch):
+    from datetime import date
+    from gw import news
+    monkeypatch.setattr(news, "NEWS", [{"date": "2026-10-15", "tone": "ok", "zh": ("AI 服务已恢复", "x"), "en": ("AI is back", "x")}])
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 10, 16))}))
+    store.create("a@x.com", 2.0)
+    c = _client(store, _fly([]), _upstream([]), "a@x.com")
+    c.cookies.set("jl_lang", "en")
+    assert c.get("/_gw/me").json()["news"] == {"date": "2026-10-15", "tone": "ok", "title": "AI is back",
+                                               "url": "/_gw/news?lang=en"}
+    monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 12, 1))}))
+    assert c.get("/_gw/me").json()["news"] is None
+
+
+def test_country_forwarded_to_engine_and_client_cannot_forge_it(store, monkeypatch):
+    from gw.geo import Geo
+    monkeypatch.setattr(Geo, "lookup", lambda self, ip: {"country": "IN", "country_name": "印度"})
+    seen = []
+    store.create("a@x.com", 2.0)
+    store.set_status("a@x.com", "ready", machine_id="m1")
+    c = _client(store, _fly([]), _upstream(seen), "a@x.com")
+    c.get("/sourcing", headers={"x-joblander-country": "SG"})
+    assert seen[-1].headers["x-joblander-country"] == "IN"
+
+
+def test_changelog_lists_kinds_and_is_linked(store):
+    c = _client(store, _fly([]), _upstream([]))
+    page = c.get("/_gw/changelog").text
+    assert "更新日志" in page and "新功能" in page and "服务状态" in page and "按你所在的地区找岗位" in page
+    assert "What's new" in c.get("/_gw/news?lang=en").text
+    assert 'href="/_gw/news"' in c.get("/").text
+
+
+# ---------- 回收闲置机器 ----------
+
+def test_reclaim_keeps_volume_and_returning_user_gets_same_volume(store, monkeypatch):
+    import asyncio
+    import time as _t
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    now = _t.time()
+    old = now - 10 * 86400
+    for e in ("idle@x.com", "ghost@x.com", "active@x.com", "fresh@x.com", "boss@x.com"):
+        store.create(e, 2.0)
+        store.set_status(e, "ready", machine_id=f"m-{e[:4]}", volume_id=f"v-{e[:4]}")
+        store.db.execute("UPDATE users SET created_at=? WHERE email=?", (old, e))
+    store.db.execute("UPDATE users SET created_at=? WHERE email='fresh@x.com'", (now - 3600,))
+    tz = ZoneInfo("Asia/Singapore")
+    day = lambda n: datetime.fromtimestamp(now - n * 86400, tz).strftime("%Y-%m-%d")
+    store.touch_day("idle@x.com", day(9))
+    store.charge("idle@x.com", "m-pro", 1, 1, 0.01)               # 用过 AI，但 9 天没来
+    store.touch_day("ghost@x.com", day(4))                        # 没用过 AI、4 天没来
+    store.touch_day("active@x.com", day(1))
+    store.charge("active@x.com", "m-pro", 1, 1, 0.01, feature="job:nightly_sourcing")
+    assert sorted(store.reclaim_candidates(now, tz, 7, 3, keep={"boss@x.com"})) == ["ghost@x.com", "idle@x.com"]
+
+    calls: list = []
+    s = Settings(**{**SETTINGS.__dict__, "digest_at": "", "reclaim_idle_days": 7, "reclaim_ghost_days": 3})
+    app = create_web_app(s, store, _fly(calls), _upstream([]))
+    gone = asyncio.run(app.state.reclaim_once(now))
+    assert sorted(gone) == ["ghost@x.com", "idle@x.com"]
+    u = store.get("idle@x.com")
+    assert (u.status, u.machine_id, u.volume_id) == ("released", None, "v-idle")      # 卷留着
+    assert any(c[0] == "DELETE" and "/machines/m-idle" in c[1] for c in calls)
+    assert not any(c[0] == "DELETE" and "/volumes/" in c[1] for c in calls)
+    # 回来：等待页说「欢迎回来」，按原卷重新开通
+    c = TestClient(app, base_url="https://app.test")
+    c.cookies.set("jl_session", make_session("s", "idle@x.com"))
+    from gw.pages import PRIVACY_VERSION
+    store.consent("idle@x.com", PRIVACY_VERSION)
+    assert "欢迎回来" in c.get("/").text
+    _wait(lambda: store.get("idle@x.com").status == "ready")
+    create = next(c for c in calls if c[0] == "POST" and c[1].endswith("/machines"))
+    assert create[2]["config"]["mounts"][0]["volume"] == "v-idle"
+    assert not any(c[0] == "POST" and c[1].endswith("/volumes") for c in calls)
+
+
+def test_mail_ready_requeues_failed_user(store, capsys, monkeypatch):
+    from gw import cli
+    store.create("late@x.com", 2.0)
+    store.set_status("late@x.com", "failed", volume_id="v1", error="machine limit")
+    monkeypatch.setenv("GW_DB", store.db.execute("PRAGMA database_list").fetchone()[2])
+    cli.main(["mail-ready", "late@x.com"])
+    assert store.get("late@x.com").status == "new"
+    assert store.mail_pending("late@x.com", "space_ready")
+    from gw.notify import render_user
+    subj, body = render_user("space_ready", "en", email="late@x.com", url="https://app.test")
+    assert "full" in body and "late@x.com" in body

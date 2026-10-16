@@ -1,4 +1,7 @@
-"""后台的 BI 板块：转化漏斗、功能使用、新用户回访。数据只有账户时间点、用量与「方法 + 路由模板」的使用记录。
+"""后台的 BI 板块：转化漏斗、功能使用、新用户回访、否决原因。数据只有账户时间点、用量与「方法 + 路由模板」的使用记录。
+
+「活跃」只算用户自己发起的访问（经网关的请求、引擎报来的使用记录）；AI 用量不算——夜扫、晨报等定时作业
+在用户不在时也会花钱，算进去会把回访撑高。
 
 漏斗按「走到后面一步，前面各步一定走过」补齐——使用记录是后来才开始采的，老用户早先做过的步骤没有记录。
 """
@@ -33,6 +36,9 @@ LABELS = {
 }
 
 
+REJECT_LABELS = {"location": "地点不对", "seniority": "级别不对", "role": "岗位方向不对",
+                 "company": "不想去这家公司", "other": "其他 / 不说原因"}
+
 # 引擎定时作业（job:名字）的中文名
 JOB_LABELS = {
     "nightly_sourcing": "夜间搜岗", "morning_report": "晨报", "evening_diary": "日记草稿", "weekly_report": "周报",
@@ -49,13 +55,16 @@ def compute(snap: dict, tz: ZoneInfo, now: float, days: int = 30) -> dict:
     users = {u["email"]: u for u in snap["users"]}
     ev: dict[str, set] = defaultdict(set)                 # 人 → 用过的功能
     active: dict[str, set] = defaultdict(set)             # 人 → 用过的日子
+    rejects: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))   # 国家 → 原因 → 次数
+    geo = {g["email"]: g.get("country_name") or g.get("country") or "未知" for g in snap.get("geo", [])}
     for e in snap.get("events", []):
+        if e["name"].startswith("reject:"):                # 否决原因不是「功能」，单独统计
+            rejects[geo.get(e["email"], "未知")][e["name"][7:]] += e["n"]
+            continue
         ev[e["email"]].add(e["name"])
         active[e["email"]].add(e["day"])
     for a in snap.get("active_days", []):
         active[a["email"]].add(a["day"])
-    for u in snap.get("usage", []):
-        active[u["email"]].add(_day(u["at"], tz))
     ai = {r["email"] for r in snap.get("first_ai", []) if r["at"]}
 
     came = {w["email"] for w in snap.get("waitlist", [])} | {i["email"] for i in snap.get("invites", [])} | set(users)
@@ -81,7 +90,7 @@ def compute(snap: dict, tz: ZoneInfo, now: float, days: int = 30) -> dict:
     since = _day(now - days * 86400, tz)
     feat: dict[str, list] = defaultdict(lambda: [set(), 0])
     for e in snap.get("events", []):
-        if e["day"] >= since:
+        if e["day"] >= since and not e["name"].startswith("reject:"):
             feat[e["name"]][0].add(e["email"])
             feat[e["name"]][1] += e["n"]
     features = sorted(((LABELS.get(k, k), k, len(v[0]), v[1]) for k, v in feat.items()), key=lambda r: (-r[2], -r[3]))
@@ -104,4 +113,5 @@ def compute(snap: dict, tz: ZoneInfo, now: float, days: int = 30) -> dict:
         cells = [(sum(back(e, d0, n) for e in es), len(es)) if age >= n else None for n in (1, 3, 7)]
         retention.append((d0, len(es), cells))
     return {"funnel": funnel, "stuck": stuck, "features": features, "retention": retention,
+            "rejects": sorted(((c, dict(r)) for c, r in rejects.items()), key=lambda kv: -sum(kv[1].values())),
             "tracked_since": min((e["day"] for e in snap.get("events", [])), default=None)}
