@@ -77,6 +77,7 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
   {% if cloud %}<a role="menuitem" class="m-only" href="#" onclick="dlg('dlg-feedback');return false">{{ icon("message", 16) }}{{ _('反馈') }}</a>
   {% else %}<a role="menuitem" class="m-only" href="https://github.com/Shuailong/joblander/issues" target="_blank">{{ icon("message", 16) }}{{ _('反馈') }}</a>{% endif %}
   {% if cloud %}<a role="menuitem" href="/_gw/privacy" target="_blank">{{ icon("shield", 16) }}{{ _('隐私说明') }}</a>
+  <a role="menuitem" href="/_gw/news" target="_blank">{{ icon("book", 16) }}{{ _('更新日志') }}</a>
   <a role="menuitem" href="/_gw/admin" id="acct-admin" hidden>{{ icon("gauge", 16) }}{{ _('管理后台') }}</a>{% endif %}
   <div class="mrow m-only"><span>{{ _('外观') }}</span>
     <div class="theme-sw" role="group" aria-label="{{ _('主题') }}">

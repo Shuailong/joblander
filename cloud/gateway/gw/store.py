@@ -196,6 +196,10 @@ class Store:
                         (email.lower(), src.get("ref"), src.get("utm_source"), src.get("utm_medium"),
                          src.get("utm_campaign"), time.time()))
 
+    def country(self, email: str) -> str | None:
+        r = self.db.execute("SELECT country FROM geo WHERE email=?", (email.lower(),)).fetchone()
+        return r[0] if r and r[0] else None
+
     # ---------- 用户 ----------
 
     def get(self, email: str) -> User | None:

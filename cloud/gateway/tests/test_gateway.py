@@ -1191,12 +1191,12 @@ def test_landing_shows_latest_news_and_news_page_lists_all(store, monkeypatch):
     monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 10, 16))}))
     c = _client(store, _fly([]), _upstream([]))
     page = c.get("/").text
-    assert 'href="/_gw/news"' in page and "AI 服务已恢复" in page and "旧公告" not in page
+    assert 'class="news"' in page and "AI 服务已恢复" in page and "旧公告" not in page
     allp = c.get("/_gw/news").text
     assert "AI 服务已恢复" in allp and "<b>没扣额度</b>" in allp and "旧公告" in allp
     assert "AI is back" in c.get("/_gw/news?lang=en").text
     monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 11, 30))}))
-    assert 'href="/_gw/news"' not in c.get("/").text                 # 过了 SHOW_DAYS 就不在登录页挂着
+    assert 'class="news"' not in c.get("/").text                     # 过了 SHOW_DAYS 就不在登录页挂着（页脚的更新日志链接还在）
 
 
 def test_engine_treats_credit_exhausted_as_out_of_money_not_rate_limit():
@@ -1244,3 +1244,22 @@ def test_me_carries_latest_news_in_users_language(store, monkeypatch):
                                                "url": "/_gw/news?lang=en"}
     monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 12, 1))}))
     assert c.get("/_gw/me").json()["news"] is None
+
+
+def test_country_forwarded_to_engine_and_client_cannot_forge_it(store, monkeypatch):
+    from gw.geo import Geo
+    monkeypatch.setattr(Geo, "lookup", lambda self, ip: {"country": "IN", "country_name": "印度"})
+    seen = []
+    store.create("a@x.com", 2.0)
+    store.set_status("a@x.com", "ready", machine_id="m1")
+    c = _client(store, _fly([]), _upstream(seen), "a@x.com")
+    c.get("/sourcing", headers={"x-joblander-country": "SG"})
+    assert seen[-1].headers["x-joblander-country"] == "IN"
+
+
+def test_changelog_lists_kinds_and_is_linked(store):
+    c = _client(store, _fly([]), _upstream([]))
+    page = c.get("/_gw/changelog").text
+    assert "更新日志" in page and "新功能" in page and "服务状态" in page and "按你所在的地区找岗位" in page
+    assert "What's new" in c.get("/_gw/news?lang=en").text
+    assert 'href="/_gw/news"' in c.get("/").text

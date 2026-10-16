@@ -12,6 +12,12 @@ from typing import Any
 DEFAULT_DISCOUNT = {"light": 1.0, "medium": 0.5, "heavy": 0.0}
 
 
+def _fx(policy: dict[str, Any]) -> dict[str, float]:
+    """配置里的汇率表优先；向导后来加的币种（INR、CAD……）用默认表补上，老配置也能比。"""
+    from joblander.wizard import DEFAULT_FX
+    return {**DEFAULT_FX, **(policy.get("fx") or {})}
+
+
 def to_sgd(amount: float, currency: str, fx: dict[str, float]) -> float:
     cur = currency.upper()
     if cur == "SGD":
@@ -44,7 +50,7 @@ def offer_snapshot(policy: dict[str, Any], *,
                    equity_face_annual: float = 0.0,
                    equity_tier: str = "heavy") -> dict[str, Any]:
     """一个 offer/band 的标准化快照：现金、面值 TC、折价 TC、对锚点位置。"""
-    fx = policy["fx"]
+    fx = _fx(policy)
     factors = policy.get("equity_discount_factors", DEFAULT_DISCOUNT)
     anchor = policy["quote_tc_sgd"]
 
@@ -80,7 +86,7 @@ def vs_reference_city(policy: dict[str, Any], city: str,
     if city not in refs:
         raise KeyError(f"reference_conversions 无城市 {city}（可选：{sorted(refs)}）")
     ref = refs[city]
-    tc_sgd = to_sgd(tc, currency, policy["fx"])
+    tc_sgd = to_sgd(tc, currency, _fx(policy))
     return {
         "city": city,
         "tc_sgd_equiv": round(tc_sgd),

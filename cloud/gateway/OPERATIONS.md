@@ -83,7 +83,7 @@ cd cloud/gateway && fly deploy -a joblander-gw --ha=false
 
 ### 改了引擎（`joblander/`，用户机器跑的那部分）
 
-vN 取比上一次大一的数字（截至 2026-10-16 线上是 v27）：
+vN 取比上一次大一的数字（截至 2026-10-16 线上是 v28）：
 
 ```bash
 fly deploy --build-only --push -c deploy/fly.users.toml --image-label vN .
@@ -98,9 +98,9 @@ $GW "python -m gw.cli upgrade registry.fly.io/joblander-users:vN"               
 
 推到 `main` 即自动发布（Vercel）。**不要**用 `vercel --prod`，会弄丢访问统计。发布后确认 `https://ailayoff.me/_vercel/insights/script.js` 返回 200。
 
-## 公告（登录页「news」入口）
+## 公告与更新日志（登录页「news」入口、/_gw/changelog）
 
-故障恢复、重要更新时发一条：在 `cloud/gateway/gw/news.py` 的 `NEWS` 最前面插一条（日期、`tone`：ok / warn / info、中英标题与正文），
+故障恢复、新功能、用户感知得到的重要改进时发一条（`kind`：new / better / status；后台与运维改动不写）：在 `cloud/gateway/gw/news.py` 的 `NEWS` 最前面插一条（日期、`tone`：ok / warn / info、中英标题与正文），
 然后只部署网关。登录卡片顶部显示最新一条（14 天后自动不再显示），`/_gw/news` 列出全部。
 
 ## 配置（网关 secrets）

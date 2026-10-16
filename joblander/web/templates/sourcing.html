@@ -42,7 +42,7 @@
   <button class="btn pri" onclick="dlg('dlg-intake')">{{ _('＋ 贴入') }}</button>
 </div>
 <h1>{{ _('新机会') }}</h1>
-<div class="sub">{{ _('每晚 02:30 按你的偏好搜 {src} 的新岗位 → 去重 → 对照弹药库打匹配分、初筛硬性要求 → 在这里等你决定入不入池。', src='MyCareersFuture' ~ (_(' 和 LinkedIn') if features.linkedin else '') ~ (_('，以及目标公司的招聘页') if prefs.get('targets') else '')) }}</div>
+<div class="sub">{{ _('每晚 02:30 按你的偏好搜 {src} 的新岗位 → 去重 → 对照弹药库打匹配分、初筛硬性要求 → 在这里等你决定入不入池。', src=(('MyCareersFuture' ~ (_(' 和 LinkedIn') if features.linkedin else '')) if mcf_on else 'LinkedIn') ~ (_('，以及目标公司的招聘页') if prefs.get('targets') else '')) }}</div>
 
 {% if prefs.get('guessed') %}
 <div class="card tint-amber" style="margin-bottom:16px">
@@ -60,7 +60,7 @@
 {% endif %}
 
 <div class="scanbar">
-  <span>{{ _('MCF 上次') }} <b class="num">{% if mcf_last %}{{ mcf_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>
+  {% if mcf_on %}<span>{{ _('MCF 上次') }} <b class="num">{% if mcf_last %}{{ mcf_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>{% endif %}
   {% if features.linkedin %}<span>{{ _('LinkedIn 上次') }} <b class="num">{% if li_last %}{{ li_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>{% endif %}
   {% if prefs.get('targets') %}<span>{{ _('目标公司上次') }} <b class="num">{% if tg_last %}{{ tg_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>{% endif %}
   <button class="btn pri" onclick="post('/api/sourcing/scan',{days:2},{btn:this})">{{ _('↻ 立即搜') }}</button>
@@ -169,8 +169,9 @@
 
   <div class="card">
     <h2 style="margin-top:0">{{ _('渠道') }}</h2>
-    <div class="row"><span class="when">{{ _('自动') }}</span><div class="body"><b>MyCareersFuture</b>
-      <div class="meta">{{ _('每晚 02:30 按偏好关键词抓新岗') }}{% if mcf_last %} ｜ {{ _('上次抓 {a} 提 {b}', a=mcf_last.payload.fetched, b=mcf_last.payload.proposed) }}{% endif %}</div></div></div>
+    <div class="row"><span class="when">{{ _('自动') if mcf_on else _('不适用') }}</span><div class="body"><b>MyCareersFuture</b>
+      {% if mcf_on %}<div class="meta">{{ _('每晚 02:30 按偏好关键词抓新岗') }}{% if mcf_last %} ｜ {{ _('上次抓 {a} 提 {b}', a=mcf_last.payload.fetched, b=mcf_last.payload.proposed) }}{% endif %}</div>
+      {% else %}<div class="meta">{{ _('只有新加坡的岗位；你的地点偏好里没有新加坡，所以不搜') }}</div>{% endif %}</div></div>
     {% if features.linkedin %}
     <div class="row"><span class="when">{{ _('自动') }}</span><div class="body"><b>LinkedIn</b>
       <div class="meta">{{ _('每晚按关键词 × 首选地点搜近 48h 公开职位') }}{% if li_last %} ｜ {{ _('上次抓 {a} 提 {b}', a=li_last.payload.fetched, b=li_last.payload.proposed) }}{% endif %} ｜ <a href="/settings#features">{{ _('可在设置里关') }}</a></div></div></div>

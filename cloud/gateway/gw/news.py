@@ -1,7 +1,9 @@
-"""公告：登录页卡片顶部显示最新一条（SHOW_DAYS 天内），/_gw/news 列出全部。
+"""更新日志（公开）：新功能、重要改进、服务状态。/_gw/news（= /_gw/changelog）列出全部；
+登录页卡片顶部与应用顶部横幅显示最新一条（SHOW_DAYS 天内）。
 
 加一条：在 NEWS 最前面插入，部署网关即可。正文是可信的 HTML（只有运营者写），可以用 <b> 与链接。
-tone：ok（恢复 / 好消息，绿点）· warn（故障进行中，橙点）· info（一般更新，灰点）。
+kind：new（新功能）· better（改进）· status（服务状态）。tone 定圆点颜色：ok 绿 · warn 橙 · info 灰。
+只写用户感知得到的变化，用用户的话说；后台、运维、内部重构不写。
 """
 
 from __future__ import annotations
@@ -10,8 +12,34 @@ from datetime import date
 
 SHOW_DAYS = 14
 
+KINDS = {"new": ("新功能", "New"), "better": ("改进", "Improved"), "status": ("服务状态", "Status")}
+
 NEWS = [
-    {"date": "2026-10-15", "tone": "ok",
+    {"date": "2026-10-16", "kind": "new", "tone": "ok",
+     "zh": ("按你所在的地区找岗位",
+            "Joblander 最初是按新加坡做的，现在按你所在的地区来：<br>"
+            "· 你的地点偏好里没有新加坡，就不再搜 MyCareersFuture（它只有新加坡的岗位）；<br>"
+            "· 没填地点时，LinkedIn 按你所在的国家搜，而不是默认新加坡；<br>"
+            "· 新加坡的市场薪资参考只在新加坡市场显示，不再给别的地区看新加坡的数字；<br>"
+            "· 目标薪资与 Offer 对比默认用你所在国家的币种，新增印度卢比、加元、马币等。<br><br>"
+            "想调整地点，到「新机会 › 搜索偏好」改就行，填写的地点永远优先。"),
+     "en": ("Job search that fits where you are",
+            "Joblander started out built for Singapore. It now adapts to where you are:<br>"
+            "· If Singapore isn't in your preferred locations, we no longer search MyCareersFuture (it only lists Singapore jobs).<br>"
+            "· With no location set, LinkedIn searches your country instead of defaulting to Singapore.<br>"
+            "· Singapore salary benchmarks only show for the Singapore market.<br>"
+            "· Target pay and offer comparison default to your country's currency; INR, CAD, MYR and more are now supported.<br><br>"
+            "To change locations, edit New Leads › Search preferences — what you enter always wins.")},
+    {"date": "2026-10-16", "kind": "better", "tone": "info",
+     "zh": ("否决机会时可以说一句为什么",
+            "点「否决」会让你一键选原因：地点不对、级别不对、岗位方向不对、不想去这家公司。"
+            "这些原因帮我们看清推荐哪里不准——比如最早的一批反馈全是「地点不对」，于是有了上面那条地区适配。"
+            "也可以选「其他」直接跳过。"),
+     "en": ("Tell us why when you reject a lead",
+            "Rejecting a lead now asks for a one-click reason: wrong location, wrong seniority, wrong kind of role, "
+            "or a company you don't want. It shows us where recommendations miss — the first batch was all "
+            "“wrong location”, which led to the regional update above. Pick “Other” to skip.")},
+    {"date": "2026-10-15", "kind": "status", "tone": "ok",
      "zh": ("AI 服务已恢复",
             "10 月 15 日凌晨 2:35 到上午 9:40 前后（新加坡时间），平台的 OpenAI 账户余额用完，所有 AI 功能——"
             "夜间搜岗、定制简历、公司尽调、面试 brief 等——都调用失败，界面上可能显示为「AI 服务繁忙」。"
@@ -26,11 +54,45 @@ NEWS = [
             "<br><br><b>Failed calls during that window were not charged to your credit.</b> Last night's lead search "
             "didn't run; it will run as usual tonight, or click “Search now” on New Leads if you need it sooner. "
             "If this ever happens again, the app will say so directly instead of retrying. Sorry for the trouble.")},
+    {"date": "2026-10-12", "kind": "new", "tone": "info",
+     "zh": ("额度不够时可以在应用里申请",
+            "AI 额度快用完时，在「设置 › 账户」或额度用完的提示条里写几句你在用它做什么，就能申请追加；批准后会发邮件告诉你。"),
+     "en": ("Request more AI credit in the app",
+            "Running low? Write a few lines on what you're using it for in Settings › Account (or the out-of-credit banner) "
+            "to ask for more. You'll get an email once it's approved.")},
+    {"date": "2026-10-07", "kind": "better", "tone": "info",
+     "zh": ("手机上更好用",
+            "主导航移到底部标签栏，作战室看板一屏一列、表格变卡片；可以「添加到主屏幕」当 App 用。"),
+     "en": ("Better on your phone",
+            "Main navigation moved to a bottom tab bar, the War Room board shows one column per screen and tables become "
+            "cards. Add it to your home screen to use it like an app.")},
+    {"date": "2026-10-06", "kind": "new", "tone": "info",
+     "zh": ("目标公司定向搜索",
+            "在「搜索偏好」里列出你想去的公司，Joblander 直接读它们招聘页上的在招岗位（Greenhouse / Lever / Ashby），"
+            "按你的地点和方向初筛后再打分，每晚只看新挂出来的。"),
+     "en": ("Track the companies you want",
+            "List your dream companies in Search preferences and Joblander reads their careers pages directly "
+            "(Greenhouse / Lever / Ashby), screens by your location and direction, scores the matches, and checks for "
+            "new postings every night.")},
+    {"date": "2026-10-05", "kind": "new", "tone": "info",
+     "zh": ("你的数据你做主",
+            "新增隐私说明；设置里可以随时导出全部数据，或彻底删除账户（立即销毁你的空间）。另外新增深色模式。"),
+     "en": ("Your data, your call",
+            "A full privacy notice; export all your data or delete your account for good (your space is destroyed "
+            "immediately) from Settings anytime. Plus a dark mode.")},
+    {"date": "2026-10-04", "kind": "new", "tone": "info",
+     "zh": ("云端内测版上线",
+            "Google 登录、上传一份旧简历，就能用上：自动搭好战绩库、猜好搜索偏好并跑完第一轮搜岗；"
+            "每晚自动搜 LinkedIn 新岗位并打匹配分；界面与 AI 输出支持英文。"),
+     "en": ("Hosted beta is live",
+            "Sign in with Google and upload an old resume: Joblander builds your achievement bank, guesses your search "
+            "preferences and runs the first search for you; it searches LinkedIn every night and scores each new role; "
+            "the interface and AI output work in English.")},
 ]
 
 
 def latest(today: date | None = None) -> dict | None:
-    """登录页要显示的那一条：最新一条，且在 SHOW_DAYS 天内。"""
+    """登录页与应用横幅要显示的那一条：最新一条，且在 SHOW_DAYS 天内。"""
     if not NEWS:
         return None
     n = NEWS[0]

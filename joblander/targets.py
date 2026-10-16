@@ -211,6 +211,9 @@ def search_fallback(cfg, name: str, loc: str) -> list[dict[str, Any]]:
                       "jd": "", "li_id": c["id"]} for c in cards if match(c["company"])]
             if len(cards) < 10:
                 break
+    from joblander.region import singapore_market
+    if not singapore_market(cfg):                    # MCF 只有新加坡的岗
+        return jobs
     try:
         for j in sourcing.mcf_search(name, limit=50):
             co = (j.get("postedCompany") or {}).get("name") or ""
@@ -240,7 +243,11 @@ LOC_ALIASES = {"新加坡": "singapore", "sg": "singapore", "香港": "hong kong
                "台北": "taipei", "东京": "tokyo", "首尔": "seoul", "吉隆坡": "kuala lumpur", "雅加达": "jakarta",
                "曼谷": "bangkok", "迪拜": "dubai", "悉尼": "sydney", "墨尔本": "melbourne", "伦敦": "london",
                "纽约": "new york", "nyc": "new york", "旧金山": "san francisco", "sf": "san francisco",
-               "西雅图": "seattle", "多伦多": "toronto", "温哥华": "vancouver", "远程": "remote"}
+               "西雅图": "seattle", "多伦多": "toronto", "温哥华": "vancouver", "远程": "remote",
+               # 同一座城的新旧名 / 拼法：岗位写哪个都认
+               "bangalore": "bengaluru", "bengaluru": "bangalore", "gurgaon": "gurugram", "gurugram": "gurgaon",
+               "bombay": "mumbai", "mumbai": "bombay", "madras": "chennai", "chennai": "madras",
+               "calcutta": "kolkata", "kolkata": "calcutta"}
 LOC_FILLER = {"city", "the", "of", "area", "greater", "metro", "region"}
 
 
@@ -354,7 +361,8 @@ def source_targets(cfg, llm, days: int = 2, max_picks: int = MAX_PICKS,
                 st["board_url"] = ATS[board["ats"]]["board"].format(slug=board["slug"])
                 via = "board"
             else:
-                jobs = search_fallback(cfg, name, english_location((locations or ["Singapore"])[0]))
+                from joblander.region import default_location
+                jobs = search_fallback(cfg, name, english_location((locations or [default_location(cfg)])[0]))
                 via = "fallback"
             run.fetched += len(jobs or [])
             verdict = dedupe(run.rows, name, run.groups)

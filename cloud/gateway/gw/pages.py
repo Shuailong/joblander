@@ -203,7 +203,7 @@ LANDING_TEXT = {
                                                 ("3/5", "PM, Claims Automation", "Northwind Insure · MCF")],
    pv_stats=[("8", "活跃战线"), ("3", "本周面试"), ("1", "Offer")],
    fine='开源项目 · <a href="https://github.com/Shuailong/joblander">GitHub</a> · <a href="https://ailayoff.me">ailayoff.me</a>',
-   news_more="详情",
+   news_more="详情", changelog="更新日志",
    welcome="欢迎", sub="登录进入你的作战室。", google="用 Google 登录",
    invite="内测邀请制：请用被邀请的 Google 账号登录。新用户送 AI 试用额度。",
    checks=["资料存在你独立的加密空间（新加坡）", "AI 经 OpenAI API 处理，不用于训练模型", "只起草、从不替你发送；随时导出或彻底删除"],
@@ -225,7 +225,7 @@ LANDING_TEXT = {
                                                               ("3/5", "PM, Claims Automation", "Northwind Insure · MCF")],
    pv_stats=[("8", "Active"), ("3", "Interviews this week"), ("1", "Offer")],
    fine='Open source · <a href="https://github.com/Shuailong/joblander">GitHub</a> · <a href="https://ailayoff.me">ailayoff.me</a>',
-   news_more="Details",
+   news_more="Details", changelog="What's new",
    welcome="Welcome", sub="Sign in to your war room.", google="Continue with Google",
    invite="Invite-only beta: sign in with the Google account you were invited with. New users get free AI credit.",
    checks=["Stored in your own encrypted space (Singapore)", "AI via the OpenAI API — never used for training",
@@ -287,6 +287,7 @@ def landing(lang: str = "zh") -> HTMLResponse:
     <ul class="checks">{checks}</ul>
     <div class="foot"><a href="{gh}" target="_blank" rel="noopener">{icon('github', 14)}GitHub</a>
       <a href="/_gw/privacy">{t['privacy']}</a>
+      <a href="/_gw/news">{t['changelog']}</a>
       <a href="{gh}" target="_blank" rel="noopener">{t['feedback']}</a></div>
   </div>
 </section>
@@ -553,7 +554,7 @@ _PRIV = {
 <li><b>功能使用记录</b>：你用了哪些页面和功能、什么时候用的（只记功能名称与时间，不含公司名、简历或任何你写的内容），以及否决机会时选的原因类别（如「地点不对」，不含是哪个岗位），用于看大家卡在哪一步、改进产品。</li>
 <li><b>使用日期</b>：你哪天打开过应用（只记日期，不记做了什么），用于统计活跃人数。</li>
 <li><b>技术日志</b>：请求时间、状态码、IP 地址，用于排障与防滥用；不记录页面路径与内容。</li>
-<li><b>大致所在地</b>：最近一次登录（含未受邀的登录）或当天首次访问时的 IP，以及据此离线推算的国家 / 省份 / 城市（用镜像内的 IP 库查，不把 IP 发给任何第三方），用于看用户来自哪里；只保留最新一条，删除账户或清除未受邀记录时一并删除。IP 定位数据来自 <a href="https://db-ip.com">DB-IP</a>。</li>
+<li><b>大致所在地</b>：最近一次登录（含未受邀的登录）或当天首次访问时的 IP，以及据此离线推算的国家 / 省份 / 城市（用镜像内的 IP 库查，不把 IP 发给任何第三方），用于看用户来自哪里，并把国家告诉你自己的空间，让搜岗地点、币种等默认值按你所在的国家来定；只保留最新一条，删除账户或清除未受邀记录时一并删除。IP 定位数据来自 <a href="https://db-ip.com">DB-IP</a>。</li>
 <li><b>从哪来</b>：第一次登录（含未受邀的登录）时，你是从哪个网站点过来的（只记网站域名，不记具体网址）以及链接上的推广标签（utm 参数），用于了解大家是怎么知道这里的；删除账户或清除未受邀记录时一并删除。</li>
 <li><b>未受邀的登录</b>：没在邀请名单的人登录时，记下邮箱、尝试次数与时间，并通知运营者以便邀请；获邀或被清除时即删除。</li>
 </ul>
@@ -634,7 +635,7 @@ project's author as a free, invite-only beta. "I" below means the operator.</p>
 <li><b>Feature usage</b>: which pages and features you used and when (the feature name and time only — no company names, resume or anything you wrote), plus the reason category you pick when rejecting a lead (e.g. "wrong location" — not which role), to see where people get stuck and improve the product.</li>
 <li><b>Days of use</b>: which days you opened the app (the date only, not what you did), to count active users.</li>
 <li><b>Technical logs</b>: request time, status code and IP address for troubleshooting and abuse prevention; page paths and content are not logged.</li>
-<li><b>Approximate location</b>: the IP of your latest sign-in (including uninvited ones) or first visit of the day, and the country / region / city looked up from it offline (an IP database inside the server — the IP isn't sent to any third party), to see where users come from. Only the latest one is kept, and it's deleted with your account or with an uninvited-sign-in record. IP geolocation by <a href="https://db-ip.com">DB-IP</a>.</li>
+<li><b>Approximate location</b>: the IP of your latest sign-in (including uninvited ones) or first visit of the day, and the country / region / city looked up from it offline (an IP database inside the server — the IP isn't sent to any third party), to see where users come from, and the country is passed to your own space so defaults such as job-search location and currency fit where you are. Only the latest one is kept, and it's deleted with your account or with an uninvited-sign-in record. IP geolocation by <a href="https://db-ip.com">DB-IP</a>.</li>
 <li><b>Where you came from</b>: at your first sign-in (including uninvited ones), the website you came from (its domain only, not the full address) and any campaign tags on the link (utm parameters), to learn how people find this; deleted with your account or with an uninvited-sign-in record.</li>
 <li><b>Uninvited sign-ins</b>: if you sign in without an invite, your email, attempt count and time are kept and the operator is notified so they can invite you; the record is deleted once you're invited or it's cleared.</li>
 </ul>
@@ -734,6 +735,9 @@ NEWS_CSS = PRIVACY_CSS + """
 .item h2{display:flex;align-items:center;gap:10px;margin:4px 0 8px}
 .item time{color:var(--ink-3);font-size:13px;font-variant-numeric:tabular-nums}
 .item p{margin:0;line-height:1.7}
+.item .meta{display:flex;align-items:center;gap:10px}
+.kind{font-size:11.5px;font-weight:600;letter-spacing:.02em;border-radius:999px;padding:2px 9px;color:var(--ink-2);background:var(--surface-2);border:1px solid var(--line)}
+.kind.new{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 25%,var(--line))}
 """
 
 
@@ -741,9 +745,11 @@ def news_page(lang: str = "zh") -> HTMLResponse:
     from gw import news
     lg = "en" if lang == "en" else "zh"
     to, label = ("zh", "中文") if lg == "en" else ("en", "English")
-    items = "".join(f'<article class="item"><time>{n["date"]}</time><h2><span class="dot {n["tone"]}"></span>{n[lg][0]}</h2>'
-                    f'<p>{n[lg][1]}</p></article>' for n in news.NEWS)
-    title, back = ("公告", "返回登录") if lg == "zh" else ("Updates", "Back to sign-in")
+    ki = 0 if lg == "zh" else 1
+    items = "".join(f'<article class="item" id="{n["date"]}"><div class="meta"><time>{n["date"]}</time>'
+                    f'<span class="kind {n.get("kind", "")}">{news.KINDS.get(n.get("kind"), ("", ""))[ki]}</span></div>'
+                    f'<h2><span class="dot {n["tone"]}"></span>{n[lg][0]}</h2><p>{n[lg][1]}</p></article>' for n in news.NEWS)
+    title, back = ("更新日志", "返回") if lg == "zh" else ("What's new", "Back")
     body = f"""<div class="doc">
 <div class="top"><a href="/"><img src="{LOGO}" alt=""></a><b>joblander</b><span class="sp"></span>
   <a class="tbtn" href="/_gw/news?lang={to}">{icon('globe', 14)}{label}</a>

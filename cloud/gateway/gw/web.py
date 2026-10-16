@@ -36,7 +36,7 @@ GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
 # 逐跳头不转发；cookie 是网关自己的登录态，不给用户 machine
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
        "trailer", "transfer-encoding", "upgrade", "host", "cookie", "content-length",
-       "x-joblander-gateway", "x-joblander-set-lang"}
+       "x-joblander-gateway", "x-joblander-set-lang", "x-joblander-country"}
 
 
 @dataclass
@@ -477,6 +477,7 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
     async def privacy_page(request: Request, lang_q: str = Query("", alias="lang")):
         return pages.privacy(lang_q if lang_q in ("zh", "en") else lang(request))
 
+    @app.get("/_gw/changelog")
     @app.get("/_gw/news")
     async def news_page(request: Request, lang_q: str = Query("", alias="lang")):
         return pages.news_page(lang_q if lang_q in ("zh", "en") else lang(request))
@@ -827,6 +828,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if request.cookies.get("jl_lang") in ("zh", "en"):   # 首页选过的语言带进引擎（设置里改的仍优先）
             headers["accept-language"] = request.cookies["jl_lang"]
         headers["x-joblander-gateway"] = user.gateway_token
+        if country := store.country(email):                     # 引擎按所在国家定默认值（搜岗地点、币种）
+            headers["x-joblander-country"] = country
         chosen = request.cookies.get("jl_lang_set")
         if chosen in ("zh", "en"):
             headers["x-joblander-set-lang"] = chosen
