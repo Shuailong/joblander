@@ -63,6 +63,8 @@ class Settings:
     mail_gap_s: float = 0.6      # 给用户发信时每封之间的间隔（Resend 默认每秒 2 封）
     mail_daily_limit: int = 90   # 最近 24 小时最多给用户发几封（Resend 免费档每天 100，留几封给汇总与告警）；超了就等
     mail_idle_s: float = 3       # 队列空着时多久看一次
+    reclaim_idle_days: int = 0   # 注册满这么多天、这么久没自己打开过 → 回收机器（留卷）；0 = 不回收
+    reclaim_ghost_days: int = 0  # 注册满这么多天、一次 AI 都没用过、这么久没来 → 回收；0 = 不回收
     monthly_budget_usd: float = 0.0   # 全平台每月 AI 预算（计量口按它熔断）；0 = 不设上限
 
 
@@ -141,6 +143,40 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if settings.idle_minutes:
             app.state.sleeper_task = asyncio.create_task(sleeper.run())
     app.router.on_startup.append(start_sleeper)
+
+    # ---------- 回收闲置机器：机器数跟着活跃人数走，而不是跟着注册人数涨（Fly 账户有机器数上限） ----------
+
+    async def reclaim_once(now: float | None = None) -> list[str]:
+        gone = []
+        for email in store.reclaim_candidates(now or time.time(), ZoneInfo(settings.timezone),
+                                              settings.reclaim_idle_days, settings.reclaim_ghost_days,
+                                              keep=settings.admins | set(provisioning)):
+            u = store.get(email)
+            try:
+                await fly.destroy_machine(u.machine_id)
+            except Exception as e:                              # noqa: BLE001  删不掉下轮再试
+                log.warning("reclaim %s failed: %s", email[:3] + "***", str(e)[:200])
+                continue
+            store.release_machine(email)
+            sleeper.asleep.discard(email)
+            gone.append(email)
+        if gone:
+            log.info("reclaimed %d idle machine(s)", len(gone))
+        return gone
+    app.state.reclaim_once = reclaim_once
+
+    async def reclaim_loop() -> None:
+        while True:
+            try:
+                await reclaim_once()
+            except Exception as e:                              # noqa: BLE001
+                log.warning("reclaim loop: %s", str(e)[:200])
+            await asyncio.sleep(3600)
+
+    async def start_reclaim():
+        if settings.reclaim_idle_days or settings.reclaim_ghost_days:
+            app.state.reclaim_task = asyncio.create_task(reclaim_loop())
+    app.router.on_startup.append(start_reclaim)
 
     from gw.geo import Geo, client_ip
     geo = Geo(settings.geoip_db)
@@ -427,7 +463,7 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             return Response(status_code=401)
         if needs_consent(user):
             return {"status": "consent", "stage": 0}
-        if user.status in ("new", "failed") and email not in provisioning:
+        if user.status in ("new", "failed", "released") and email not in provisioning:
             kick_provision(user)
         stage = (3 if user.status == "ready" else 0 if user.status == "resetting"
                  else 2 if user.machine_id else 1 if user.volume_id else 0)
@@ -810,12 +846,12 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if user.status == "deleting":
             return RedirectResponse("/auth/logout", status_code=302)
         if user.status != "ready":
-            if user.status in ("new", "failed") and email not in provisioning:
+            back = user.status == "released"                     # 机器被回收过、卷还在：回来的人
+            if user.status in ("new", "failed", "released") and email not in provisioning:
                 kick_provision(user)
             if request.method != "GET" or path.startswith("api/"):
                 return Response(status_code=503)
-            return pages.waiting(first_time=not user.machine_id or user.status == "resetting",
-                                 lang=lang(request))
+            return pages.waiting(first_time=not back, back=back, lang=lang(request))
 
         day = datetime.now(ZoneInfo(settings.timezone)).strftime("%Y-%m-%d")
         if (email, day) not in seen_days:                      # 每人每天写一次库：后台的活跃曲线

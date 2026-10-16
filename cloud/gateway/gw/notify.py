@@ -115,6 +115,21 @@ _USER = {
                "workspace, and comes with free AI credit.</p>"
                "<p>Anything off? Use Feedback in the app or just reply to this email.</p>"),
     },
+    "space_ready": {
+        "zh": ("joblander 现在可以用了",
+               "<p>你好，</p><p>抱歉，你之前登录 joblander 时，我们这边的服务器名额满了，没能为 <b>{email}</b> 开好空间。"
+               "现在已经腾出位置，直接登录就能用：</p>"
+               "<p><a href='{url}' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
+               "border-radius:8px;text-decoration:none'>打开 joblander</a></p>"
+               "<p>第一次进去会花一两分钟准备空间，试用额度一分没少。有任何问题直接回复这封邮件。</p>"),
+        "en": ("joblander is ready for you now",
+               "<p>Hi,</p><p>Sorry — when you signed in to joblander, our servers were full and we couldn't set up a space "
+               "for <b>{email}</b>. There's room now, so you can sign in right away:</p>"
+               "<p><a href='{url}' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
+               "border-radius:8px;text-decoration:none'>Open joblander</a></p>"
+               "<p>The first visit takes a minute or two to set up, and your free AI credit is untouched. "
+               "Any trouble, just reply to this email.</p>"),
+    },
     "low_balance": {
         "zh": ("你的 AI 额度快用完了",
                "<p>你好，</p><p>你在 joblander 的 AI 额度只剩 <b>${balance}</b>。用完后评估、尽调、生成简历等 AI 功能会暂停，"

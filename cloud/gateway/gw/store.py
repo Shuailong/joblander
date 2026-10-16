@@ -16,7 +16,7 @@ from dataclasses import dataclass
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
   email          TEXT PRIMARY KEY,
-  status         TEXT NOT NULL DEFAULT 'new',     -- new | provisioning | ready | failed
+  status         TEXT NOT NULL DEFAULT 'new',     -- new | provisioning | ready | failed | released（机器已回收、卷还在）
   machine_id     TEXT,
   volume_id      TEXT,
   gateway_token  TEXT NOT NULL,                   -- 网关→machine 的专属口令（machine 端校验）
@@ -248,6 +248,33 @@ class Store:
         （否则重置一下就能反复白拿试用额度）。"""
         self.db.execute("UPDATE users SET status='new', machine_id=NULL, volume_id=NULL, error=NULL, "
                         "gateway_token=? WHERE email=?", (secrets.token_urlsafe(32), email.lower()))
+
+    def release_machine(self, email: str) -> None:
+        """回收闲置机器：只清机器，卷与口令都留着；下次访问按原卷重新开通，数据不动。"""
+        self.db.execute("UPDATE users SET status='released', machine_id=NULL, error=NULL WHERE email=?",
+                        (email.lower(),))
+
+    def reclaim_candidates(self, now: float, tz, idle_days: int = 7, ghost_days: int = 3,
+                           keep: set[str] | frozenset = frozenset()) -> list[str]:
+        """该回收机器的人：注册满 idle_days 天且这么久没自己打开过；或注册满 ghost_days 天、一次 AI 都没用过、
+        这么久没来过。「自己打开」= 经网关的访问或引擎报来的使用记录（夜扫等定时作业不算）。"""
+        from datetime import datetime
+        day = lambda n: datetime.fromtimestamp(now - n * 86400, tz).strftime("%Y-%m-%d")   # noqa: E731
+        last = dict(self.db.execute(
+            "SELECT email, MAX(day) FROM (SELECT email, day FROM active_days UNION ALL "
+            "SELECT email, day FROM events WHERE name NOT LIKE 'reject:%') GROUP BY email").fetchall())
+        ai = {r[0] for r in self.db.execute("SELECT DISTINCT email FROM usage")}
+        out = []
+        for r in self.db.execute("SELECT email, created_at FROM users WHERE status='ready' AND machine_id IS NOT NULL"):
+            e, c = r[0], r[1]
+            if e in keep:
+                continue
+            seen = last.get(e) or datetime.fromtimestamp(c, tz).strftime("%Y-%m-%d")
+            if idle_days and c < now - idle_days * 86400 and seen < day(idle_days):
+                out.append(e)
+            elif ghost_days and e not in ai and c < now - ghost_days * 86400 and seen < day(ghost_days):
+                out.append(e)
+        return out
 
     # ---------- 额度 ----------
 

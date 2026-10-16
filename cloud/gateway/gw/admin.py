@@ -25,7 +25,8 @@ PAGE = 10                                           # 每张表一页几条：�
 # AI 失败 / 功能使用 / 回访 / 按模型 / 国家 / 城市）
 RET_KEYS = ("q", "pu", "pw", "pr", "pi", "pf", "pg", "pe", "pt", "pv", "pm", "pc", "py", "pb", "ps", "pj")
 
-_STATUS = {"ready": "就绪", "asleep": "休眠", "new": "未开通", "provisioning": "开通中", "failed": "开通失败", "deleting": "删除中"}
+_STATUS = {"ready": "就绪", "asleep": "休眠", "new": "未开通", "provisioning": "开通中", "failed": "开通失败", "deleting": "删除中",
+           "released": "已回收（闲置，数据在卷上）"}
 
 CSS = """
 .adm{max-width:1180px;margin:0 auto;padding:28px 24px 60px}

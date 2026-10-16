@@ -370,24 +370,27 @@ poll();
 
 
 WAIT_TEXT = {
- "zh": dict(first="正在为你准备独立空间", again="你的空间正在重启", page="准备中 · joblander",
+ "zh": dict(first="正在为你准备独立空间", again="你的空间正在重启", back="欢迎回来，正在唤醒你的空间（数据都在）",
+   page="准备中 · joblander",
    steps=["分配专属存储", "启动你的引擎", "引擎热身，马上就好"],
    quips=["塔台已确认跑道，正在为你清场…", "给你的简历找停机位…", "给弹药库搬进货架…",
           "调试雷达：MCF、LinkedIn 信号就位…", "校准红线守卫…", "咖啡已经煮上了…", "最后检查起落架…"],
-   landed="已着陆，欢迎登机 🛬", retrying="上一次准备没成功，正在自动重试…"),
- "en": dict(first="Setting up your private space", again="Your space is restarting", page="Getting ready · joblander",
+   landed="已着陆，欢迎登机 🛬", retrying="上一次准备没成功，正在自动重试…你的数据都在，不会丢。"),
+ "en": dict(first="Setting up your private space", again="Your space is restarting",
+   back="Welcome back — waking up your space (your data is all there)", page="Getting ready · joblander",
    steps=["Allocating your storage", "Starting your engine", "Warming up — almost there"],
    quips=["Tower has cleared the runway for you…", "Finding a gate for your resume…", "Stocking the Arsenal shelves…",
           "Tuning the radar: MCF and LinkedIn signals locked…", "Calibrating the red-line guard…",
           "The coffee's on…", "Final landing-gear check…"],
-   landed="Touchdown — welcome aboard 🛬", retrying="The last attempt didn't finish — retrying automatically…"),
+   landed="Touchdown — welcome aboard 🛬",
+   retrying="The last attempt didn't finish — retrying automatically… Your data is safe."),
 }
 
 
-def waiting(first_time: bool, lang: str = "zh") -> HTMLResponse:
+def waiting(first_time: bool, lang: str = "zh", back: bool = False) -> HTMLResponse:
     import json as _json
     t = WAIT_TEXT["en" if lang == "en" else "zh"]
-    title = t["first"] if first_time else t["again"]
+    title = t["back"] if back else t["first"] if first_time else t["again"]
     steps = "".join(('<li class="cur">' if i == 0 else "<li>") + f'<span class="d"></span>{x}</li>'
                     for i, x in enumerate(t["steps"]))
     js = (f"const QUIPS = {_json.dumps(t['quips'], ensure_ascii=False)};"

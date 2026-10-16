@@ -1263,3 +1263,60 @@ def test_changelog_lists_kinds_and_is_linked(store):
     assert "更新日志" in page and "新功能" in page and "服务状态" in page and "按你所在的地区找岗位" in page
     assert "What's new" in c.get("/_gw/news?lang=en").text
     assert 'href="/_gw/news"' in c.get("/").text
+
+
+# ---------- 回收闲置机器 ----------
+
+def test_reclaim_keeps_volume_and_returning_user_gets_same_volume(store, monkeypatch):
+    import asyncio
+    import time as _t
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    now = _t.time()
+    old = now - 10 * 86400
+    for e in ("idle@x.com", "ghost@x.com", "active@x.com", "fresh@x.com", "boss@x.com"):
+        store.create(e, 2.0)
+        store.set_status(e, "ready", machine_id=f"m-{e[:4]}", volume_id=f"v-{e[:4]}")
+        store.db.execute("UPDATE users SET created_at=? WHERE email=?", (old, e))
+    store.db.execute("UPDATE users SET created_at=? WHERE email='fresh@x.com'", (now - 3600,))
+    tz = ZoneInfo("Asia/Singapore")
+    day = lambda n: datetime.fromtimestamp(now - n * 86400, tz).strftime("%Y-%m-%d")
+    store.touch_day("idle@x.com", day(9))
+    store.charge("idle@x.com", "m-pro", 1, 1, 0.01)               # 用过 AI，但 9 天没来
+    store.touch_day("ghost@x.com", day(4))                        # 没用过 AI、4 天没来
+    store.touch_day("active@x.com", day(1))
+    store.charge("active@x.com", "m-pro", 1, 1, 0.01, feature="job:nightly_sourcing")
+    assert sorted(store.reclaim_candidates(now, tz, 7, 3, keep={"boss@x.com"})) == ["ghost@x.com", "idle@x.com"]
+
+    calls: list = []
+    s = Settings(**{**SETTINGS.__dict__, "digest_at": "", "reclaim_idle_days": 7, "reclaim_ghost_days": 3})
+    app = create_web_app(s, store, _fly(calls), _upstream([]))
+    gone = asyncio.run(app.state.reclaim_once(now))
+    assert sorted(gone) == ["ghost@x.com", "idle@x.com"]
+    u = store.get("idle@x.com")
+    assert (u.status, u.machine_id, u.volume_id) == ("released", None, "v-idle")      # 卷留着
+    assert any(c[0] == "DELETE" and "/machines/m-idle" in c[1] for c in calls)
+    assert not any(c[0] == "DELETE" and "/volumes/" in c[1] for c in calls)
+    # 回来：等待页说「欢迎回来」，按原卷重新开通
+    c = TestClient(app, base_url="https://app.test")
+    c.cookies.set("jl_session", make_session("s", "idle@x.com"))
+    from gw.pages import PRIVACY_VERSION
+    store.consent("idle@x.com", PRIVACY_VERSION)
+    assert "欢迎回来" in c.get("/").text
+    _wait(lambda: store.get("idle@x.com").status == "ready")
+    create = next(c for c in calls if c[0] == "POST" and c[1].endswith("/machines"))
+    assert create[2]["config"]["mounts"][0]["volume"] == "v-idle"
+    assert not any(c[0] == "POST" and c[1].endswith("/volumes") for c in calls)
+
+
+def test_mail_ready_requeues_failed_user(store, capsys, monkeypatch):
+    from gw import cli
+    store.create("late@x.com", 2.0)
+    store.set_status("late@x.com", "failed", volume_id="v1", error="machine limit")
+    monkeypatch.setenv("GW_DB", store.db.execute("PRAGMA database_list").fetchone()[2])
+    cli.main(["mail-ready", "late@x.com"])
+    assert store.get("late@x.com").status == "new"
+    assert store.mail_pending("late@x.com", "space_ready")
+    from gw.notify import render_user
+    subj, body = render_user("space_ready", "en", email="late@x.com", url="https://app.test")
+    assert "full" in body and "late@x.com" in body

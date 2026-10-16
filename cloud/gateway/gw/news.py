@@ -15,7 +15,7 @@ SHOW_DAYS = 14
 KINDS = {"new": ("新功能", "New"), "better": ("改进", "Improved"), "status": ("服务状态", "Status")}
 
 NEWS = [
-    {"date": "2026-10-16", "kind": "new", "tone": "ok",
+    {"date": "2026-10-17", "kind": "new", "tone": "ok",
      "zh": ("按你所在的地区找岗位",
             "Joblander 最初是按新加坡做的，现在按你所在的地区来：<br>"
             "· 你的地点偏好里没有新加坡，就不再搜 MyCareersFuture（它只有新加坡的岗位）；<br>"

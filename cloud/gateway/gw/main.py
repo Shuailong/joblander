@@ -54,6 +54,8 @@ def build():
         digest_at=env("DIGEST_AT", "09:00"),
         mail_daily_limit=int(env("MAIL_DAILY_LIMIT", "90")),
         monthly_budget_usd=float(env("MONTHLY_BUDGET_USD", "0")),
+        reclaim_idle_days=int(env("RECLAIM_IDLE_DAYS", "7")),
+        reclaim_ghost_days=int(env("RECLAIM_GHOST_DAYS", "3")),
     )
     if settings.mail_from:                   # 有了已验证域名，给管理员的通知也用它发
         settings.feedback_from = settings.mail_from
