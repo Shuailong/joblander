@@ -63,7 +63,7 @@ PRIV = {
 <li><b>你提供的内容</b>：简历、战绩库、目标薪资与红线、公司档案、面试笔记、你贴进来的邀约或 JD。</li>
 <li><b>系统生成的内容</b>：匹配评估、尽调报告、面试 brief、定制简历、日记与周报。</li>
 <li><b>用量记录</b>：每次 AI 调用的模型、token 数、费用、耗时、时间，以及是哪个功能发起的（只记功能名称，如「定制简历」，不含内容），用于额度计费与核算各功能的成本。</li>
-<li><b>反馈</b>：你主动提交的反馈内容、所在页面和浏览器标识。</li>
+<li><b>反馈</b>：你主动提交的反馈内容（含你附上的截图）、所在页面和浏览器标识。</li>
 <li><b>功能使用记录</b>：你哪天用了哪些页面和功能、用了几次（只记功能名称，不含公司名、简历或任何你写的内容）。</li>
 <li><b>行为数据（可关闭）</b>：每次使用时的 IP 地址与城市级位置（由 Google 的负载均衡器按 IP 推算）、设备类型与浏览器；
 带时间的页面访问（只记页面类型，如「公司档案页」，不记是哪家公司）、操作结果（成功或失败、错误码）与耗时。
@@ -170,7 +170,7 @@ project's author as a free, invite-only beta. "I" below means the operator, who 
 <li><b>What you provide</b>: resume, achievement bank, target pay and red lines, company files, interview notes, invitations or JDs you paste.</li>
 <li><b>What the system generates</b>: fit assessments, research reports, interview briefs, tailored resumes, diaries and weekly reports.</li>
 <li><b>Usage records</b>: model, tokens, cost, duration and time of each AI call, and which feature made it (the feature name only, e.g. "tailor resume" — no content), for credit metering and working out what each feature costs.</li>
-<li><b>Feedback</b>: what you submit, the page you were on and your browser's user agent.</li>
+<li><b>Feedback</b>: what you submit (including any screenshots you attach), the page you were on and your browser's user agent.</li>
 <li><b>Feature usage</b>: which pages and features you used on which day, and how often (feature names only — no company names, resume or anything you wrote).</li>
 <li><b>Behavior data (can be switched off)</b>: the IP address and city-level location of each visit (estimated from the IP by Google's load balancer),
 device type and browser; timed page visits (the page type only, e.g. "company file page" — not which company), outcomes of actions

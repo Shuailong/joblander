@@ -631,6 +631,16 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         from joblander.sourcing import load_prefs, search_links
         from joblander.targets import load_status
         leads = _split_pending(list_pending(cfg))["lead"]
+        # 用户自己贴进来的：置顶单列、新的在前，不按分数折叠进「低匹配」（以前打分失败就被藏起来，像丢了一样）
+        def manual(p) -> bool:
+            if "manual" in p:
+                return bool(p["manual"])
+            # 加这个标记之前的旧提案：手动贴入的一定带原文摘要；自动渠道的摘要以「渠道名大写 + 空格」开头
+            src, ex = p.get("source_hint") or "", p.get("raw_excerpt") or ""
+            return bool(ex) and src != "gmail" and not (p.get("lead") or {}).get("target") \
+                and not ex.startswith(f"{src.upper()} ")
+        pasted = sorted((p for p in leads if manual(p)), key=lambda p: p.get("_file") or "", reverse=True)
+        leads = [p for p in leads if not manual(p)]
         prefs = load_prefs(cfg)
         tstatus = load_status(cfg)
         # 目标公司单独一节、放最前：每家一张卡，有岗列岗，没岗也要说清楚为什么
@@ -697,7 +707,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         from joblander.region import default_location, singapore_market
         from joblander.sourcing import _profile_digest
         return tpl.TemplateResponse(request, "sourcing.html", ctx(
-            "src", good=good, low=low, total=len(leads), prefs=prefs, targets=targets,
+            "src", good=good, low=low, total=len(leads), prefs=prefs, targets=targets, pasted=pasted,
             target_n=sum(len(g["items"]) for g in targets),
             links=search_links(prefs, default_location(cfg), singapore_market(cfg, prefs)), profile_files=profile_files, bank=bank,
             target_status=load_status(cfg),
@@ -1335,7 +1345,11 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         if out is None:
             return JSONResponse({"error": "抽不出公司也抽不出岗位——按噪音忽略（已记账）"},
                                 status_code=400)
-        return {"proposal": out.name}
+        data = json.loads(out.read_text(encoding="utf-8"))
+        if "field_diffs" in data:                    # 已在作战室的公司：更新挂在公司档案页等批，别让人去新机会里找
+            return {"proposal": out.name, "followup": True, "company": data.get("company"),
+                    "url": f"/company/{data.get('notion_page_id')}#pending"}
+        return {"proposal": out.name, "url": "/sourcing#mine"}
 
     @app.post("/api/scribe")
     async def api_scribe(page_id: str = Form(...), transcript: str = Form(""),

@@ -38,7 +38,8 @@ def render_digest(d: dict, *, day: str) -> tuple[str, str] | None:
         parts.append(f"<h3>新的额度申请 {len(reqs)} 条 <small style='color:#6F6D64'>（共 {d['pending']} 条待批）</small></h3>"
                      f"{items}<p><a href='{APP_URL}/_gw/admin#requests'>去后台批量批准</a></p>")
     if fb:
-        items = "".join(f"<p><b>{_esc(f['email'])}</b> <span style='color:#6F6D64'>#{f['id']} · {_esc(f['page'])}</span></p>"
+        items = "".join(f"<p><b>{_esc(f['email'])}</b> <span style='color:#6F6D64'>#{f['id']} · {_esc(f['page'])}"
+                        f"{f' · 附 {n} 张截图（后台看）' if (n := f.get('images') or 0) else ''}</span></p>"
                         f"<blockquote style='{quote}'>{_esc(f['message'][:1500])}</blockquote>" for f in fb[:50])
         parts.append(f"<h3>新反馈 {len(fb)} 条</h3>{items}"
                      "<p style='color:#6F6D64;font-size:12px'>回复反馈：直接给对方邮箱写信。</p>")

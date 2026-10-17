@@ -592,7 +592,7 @@ EN: dict[str, str] = {
  '已发送，谢谢！': 'Sent — thank you!',
  '已取消标记': 'Unflagged',
  '已否决': 'Rejected',
- '搜目标公司': 'Search target companies', '新功能': 'New', '改进': 'Improved', '服务状态': 'Status', '更新': 'Update', '新': 'New', '详情': 'Details', '关掉这条': 'Dismiss', '更新日志': "What's new",
+ '搜目标公司': 'Search target companies', '展开详情（{n} 条要求 / 风险）': 'Show details ({n} requirements / risks)', '展开详情': 'Show details', '筛选：公司、岗位、地点……（按 / 快速定位）': 'Filter: company, role, location… (press / )', '{n} 条匹配': '{n} matches', '写下你的反馈……（可以直接粘贴截图）': 'Write your feedback… (you can paste screenshots)', '最多 3 张': 'Up to 3', '添加截图': 'Add screenshot', '这张图读不了': "Couldn't read that image", '移除': 'Remove', '截图太大了（单张最多 2 MB）': 'Screenshot too large (max 2 MB each)', '只支持 PNG / JPEG / WebP / GIF 截图': 'Only PNG / JPEG / WebP / GIF screenshots', '公司未披露': 'Company not disclosed', '你贴入的（{n} 条）': 'You pasted ({n})', '这家已在作战室：更新挂在公司档案里，等你批准': 'Already in your War Room — the update is waiting for your approval on the company page', '新功能': 'New', '改进': 'Improved', '服务状态': 'Status', '更新': 'Update', '新': 'New', '详情': 'Details', '关掉这条': 'Dismiss', '更新日志': "What's new",
  '不适用': 'Not used', '只有新加坡的岗位；你的地点偏好里没有新加坡，所以不搜': "Singapore jobs only — your preferred locations don't include Singapore, so it's skipped",
  '为什么否决？': 'Why reject it?', '地点不对': 'Wrong location', '级别不对': 'Wrong seniority',
  '岗位方向不对': 'Wrong kind of role', '不想去这家公司': "Don't want this company", '其他 / 不说原因': 'Other / skip',

@@ -56,7 +56,7 @@
 </div>
 {% endif %}
 
-<div class="grid3" style="margin-top:12px">
+<div class="grid3 kpis3" style="margin-top:12px">
   <div class="card stat {{ 'alert' if overdue else 'ok' }}"><div class="k">{{ overdue|length }}</div><div class="t">{{ _('逾期 follow-up') }}</div></div>
   <div class="card stat {{ 'warn' if due else 'ok' }}"><div class="k">{{ due|length }}</div><div class="t">{{ _('今日到期') }}</div></div>
   <div class="card stat {{ 'alert' if pending else 'ok' }}"><div class="k">{{ pending|length }}</div><div class="t">{{ _('待批提案（长在各自属地）') }}</div></div>

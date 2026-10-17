@@ -29,6 +29,7 @@ _STATUS = {"ready": "就绪", "asleep": "休眠", "new": "未开通", "provision
            "released": "已回收（闲置，数据在卷上）"}
 
 CSS = """
+.shots{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.shot img{width:96px;height:64px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
 .adm{max-width:1180px;margin:0 auto;padding:28px 24px 60px}
 .adm header{display:flex;align-items:center;gap:12px;margin-bottom:22px}
 .adm header img{width:30px;height:30px;border-radius:8px}
@@ -726,9 +727,17 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 
     # ---- 反馈 / 发放 ----
     page_fb, p, n = _slice(snap["feedback"], "pf", params)
+    imgs: dict[int, list[int]] = defaultdict(list)
+    for r in snap.get("feedback_images", []):
+        imgs[r["feedback_id"]].append(r["id"])
+
+    def shots(fid: int) -> str:                       # 反馈附的截图：缩略图，点开看原图（只有管理员能取）
+        return "".join(f'<a class="shot" href="/_gw/admin/feedback-image/{i}" target="_blank" rel="noopener">'
+                       f'<img src="/_gw/admin/feedback-image/{i}" alt="截图" loading="lazy"></a>' for i in imgs.get(fid, []))
     fb_html = ('<table>' + "".join(
         f'<tr><td class="dim">{_t(f["at"], tz)}</td><td>{_e(mask(f["email"]))}<br><span class="dim">{_e(f["page"])}</span></td>'
-        f'<td class="fb">{_e(f["message"][:600])}</td><td class="dim">{"✉" if f["emailed"] else "·"}</td></tr>'
+        f'<td class="fb">{_e(f["message"][:600])}{("<div class=shots>" + shots(f["id"]) + "</div>") if imgs.get(f["id"]) else ""}</td>'
+        f'<td class="dim">{"✉" if f["emailed"] else "·"}</td></tr>'
         for f in page_fb) + '</table>' + _pager("pf", p, n, len(snap["feedback"]), params, "feedback")
               if snap["feedback"] else '<p class="empty">还没有反馈</p>')
     gr_rows, gr_pg = paged(snap["grants"], "pg", "grants")

@@ -124,6 +124,19 @@ def read_session(secret: str, cookie: str | None, now: float | None = None) -> s
     return email
 
 
+def _image_mime(data: bytes) -> str | None:
+    """按文件头认图片（不信客户端给的类型）：PNG / JPEG / WebP / GIF，其余一律不收。"""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return None
+
+
 def _page(title: str, body: str, refresh: int = 0, lang: str = "zh") -> HTMLResponse:
     return pages.simple(title, body, refresh, lang=lang)
 
@@ -579,15 +592,37 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             return Response(status_code=403)
         form = await request.form()
         message = str(form.get("message") or "").strip()[:5000]
-        if len(message) < 3:
+        images = []                                             # 粘贴 / 附上的截图：最多 3 张，每张 ≤ 2 MB，只收常见图片
+        for f in form.getlist("image")[:3]:
+            data = await f.read() if hasattr(f, "read") else b""
+            mime = _image_mime(data)
+            if not mime:
+                return {"error": "image_type"}
+            if len(data) > 2 * 1024 * 1024:
+                return {"error": "image_size"}
+            images.append((mime, data))
+        if len(message) < 3 and not images:
             return {"error": "empty"}
         if store.feedback_count_since(email, time.time() - 3600) >= 10:
             return {"error": "rate"}
         page = str(form.get("page") or "")[:300]
         lg = str(form.get("lang") or lang(request))[:5]
         ua = (request.headers.get("user-agent") or "")[:300]
-        store.add_feedback(email, message, page, lg, ua)        # 邮件进每日汇总
-        return {"ok": True}
+        fid = store.add_feedback(email, message or "（截图）", page, lg, ua)   # 邮件进每日汇总
+        for mime, data in images:
+            store.add_feedback_image(fid, email, mime, data)
+        return {"ok": True, **({"images": len(images)} if images else {})}
+
+    @app.get("/_gw/admin/feedback-image/{iid}")
+    async def admin_feedback_image(request: Request, iid: int):
+        if not admin_of(request):
+            return Response(status_code=404)
+        got = store.feedback_image(iid)
+        if got is None:
+            return Response(status_code=404)
+        return Response(got[1], media_type=got[0], headers={
+            "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'"})
 
     @app.get("/_gw/privacy")
     async def privacy_page(request: Request, lang_q: str = Query("", alias="lang")):
@@ -669,7 +704,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             return Response(status_code=401)
         bal = max(user.balance_usd, 0)
         from gw import news
-        n, lg = news.latest(), lang(request)
+        q = request.query_params.get("lang")                 # 应用当前的界面语言（设置里选的）优先于浏览器语言
+        n, lg = news.latest(), (q if q in ("zh", "en") else lang(request))
         out = {"email": user.email, "admin": user.email in settings.admins,
                "balance_usd": round(bal, 4), "credit_usd": round(user.credit_usd, 4),
                "spent_usd": round(user.spent_usd, 4), "low": bal < settings.low_balance_usd,

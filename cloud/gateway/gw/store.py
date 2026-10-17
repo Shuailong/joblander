@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS feedback (
   email TEXT NOT NULL, message TEXT NOT NULL, page TEXT, lang TEXT, user_agent TEXT,
   emailed INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS feedback_images (       -- 反馈里粘贴 / 附上的截图（base64，单张 ≤ 2 MB，每条 ≤ 3 张）
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  feedback_id INTEGER NOT NULL, email TEXT NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL, at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS active_days (            -- 哪天用过（只记日期，不记做了什么）：后台的活跃曲线
   email TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (email, day)
 );
@@ -349,6 +353,16 @@ class Store:
                               "VALUES (?,?,?,?,?,?)", (email.lower(), message, page, lang, ua, time.time()))
         return cur.lastrowid
 
+    def add_feedback_image(self, fid: int, email: str, mime: str, data: bytes) -> int:
+        import base64
+        return self.db.execute("INSERT INTO feedback_images (feedback_id, email, mime, data, at) VALUES (?,?,?,?,?)",
+                               (fid, email.lower(), mime, base64.b64encode(data).decode(), time.time())).lastrowid
+
+    def feedback_image(self, iid: int) -> tuple[str, bytes] | None:
+        import base64
+        r = self.db.execute("SELECT mime, data FROM feedback_images WHERE id=?", (iid,)).fetchone()
+        return (r[0], base64.b64decode(r[1])) if r else None
+
     def mark_feedback_emailed(self, fid: int) -> None:
         self.db.execute("UPDATE feedback SET emailed=1 WHERE id=?", (fid,))
 
@@ -397,6 +411,7 @@ class Store:
             "pending_invites": q("SELECT i.email, i.created_at, i.mailed_at FROM invites i LEFT JOIN users u ON u.email = i.email "
                                  "WHERE u.email IS NULL ORDER BY i.created_at DESC"),
             "feedback": self.list_feedback(1000),
+            "feedback_images": q("SELECT id, feedback_id FROM feedback_images ORDER BY id"),
             "queued_invites": [r["to_email"] for r in q("SELECT DISTINCT to_email FROM mail_queue "
                                                         "WHERE kind='invited' AND status='pending'")],
             "geo": q("SELECT email, ip, country, country_name, region, city, lat, lon, at FROM geo"),
@@ -462,7 +477,9 @@ class Store:
             "requests": q("SELECT r.id, r.email, r.message, r.at, u.credit_usd, u.spent_usd FROM credit_requests r "
                           "LEFT JOIN users u ON u.email = r.email WHERE r.status='pending' AND r.at >= ? ORDER BY r.id",
                           since),
-            "feedback": q("SELECT id, email, message, page, at FROM feedback WHERE at >= ? ORDER BY id", since),
+            "feedback": q("SELECT f.id, f.email, f.message, f.page, f.at, "
+                          "(SELECT COUNT(*) FROM feedback_images i WHERE i.feedback_id = f.id) AS images "
+                          "FROM feedback f WHERE f.at >= ? ORDER BY f.id", since),
             "waiting": self.db.execute("SELECT COUNT(*) FROM waitlist").fetchone()[0],
             "pending": self.db.execute("SELECT COUNT(*) FROM credit_requests WHERE status='pending'").fetchone()[0],
         }
@@ -548,6 +565,7 @@ class Store:
                 "usage": q("SELECT model, feature, prompt_tokens, completion_tokens, cost_usd, latency_ms, at FROM usage "
                            "WHERE email=? ORDER BY id"),
                 "feedback": q("SELECT message, page, lang, user_agent, at FROM feedback WHERE email=? ORDER BY id"),
+                "feedback_images": q("SELECT feedback_id, mime, data, at FROM feedback_images WHERE email=? ORDER BY id"),
                 "credit_requests": q("SELECT message, status, amount_usd, at, decided_at FROM credit_requests "
                                      "WHERE email=? ORDER BY id"),
                 "events": q("SELECT name, day, n FROM events WHERE email=? ORDER BY day, name"),
@@ -560,6 +578,6 @@ class Store:
         """彻底删除：账户、邀请、额度流水、用量、反馈一并删掉。机器与卷由调用方先销毁。"""
         e = email.lower()
         with self.lock:
-            for t in ("usage", "ai_errors", "events", "active_days", "credit_requests", "grants", "feedback", "invites", "waitlist", "geo", "sources", "users"):
+            for t in ("usage", "ai_errors", "events", "active_days", "credit_requests", "grants", "feedback", "feedback_images", "invites", "waitlist", "geo", "sources", "users"):
                 self.db.execute(f"DELETE FROM {t} WHERE email=?", (e,))
             self.db.execute("DELETE FROM mail_queue WHERE to_email=?", (e,))

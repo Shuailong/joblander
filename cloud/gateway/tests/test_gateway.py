@@ -1283,6 +1283,7 @@ def test_me_carries_latest_news_in_users_language(store, monkeypatch):
     c.cookies.set("jl_lang", "en")
     assert c.get("/_gw/me").json()["news"] == {"date": "2026-10-15", "tone": "ok", "kind": "", "title": "AI is back",
                                                "url": "/_gw/news?lang=en"}
+    assert c.get("/_gw/me?lang=zh").json()["news"]["title"] == "AI 服务已恢复"   # 应用界面语言优先于浏览器语言
     monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 12, 1))}))
     assert c.get("/_gw/me").json()["news"] is None
 
@@ -1361,3 +1362,25 @@ def test_mail_ready_requeues_failed_user(store, capsys, monkeypatch):
     from gw.notify import render_user
     subj, body = render_user("space_ready", "en", email="late@x.com", url="https://app.test")
     assert "full" in body and "late@x.com" in body
+
+
+def test_feedback_screenshots_stored_and_admin_only(store):
+    import io
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 100
+    store.create("a@x.com", 2.0)
+    c = _client(store, _fly([]), _upstream([]), "a@x.com")
+    r = c.post("/_gw/feedback", data={"message": "", "page": "/x"},
+               files=[("image", ("a.png", png, "image/png")), ("image", ("b.png", png, "image/png"))])
+    assert r.json() == {"ok": True, "images": 2}
+    assert c.post("/_gw/feedback", data={"message": "hi there"},
+                  files=[("image", ("evil.png", b"<svg onload=alert(1)>", "image/png"))]).json() == {"error": "image_type"}
+    ids = [r["id"] for r in store.admin_snapshot(0)["feedback_images"]]
+    assert len(ids) == 2
+    assert c.get(f"/_gw/admin/feedback-image/{ids[0]}").status_code == 404          # 非管理员拿不到
+    boss = _boss(store)
+    r = boss.get(f"/_gw/admin/feedback-image/{ids[0]}")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == png
+    assert f"/_gw/admin/feedback-image/{ids[0]}" in boss.get("/_gw/admin").text
+    assert store.export("a@x.com")["feedback_images"][0]["mime"] == "image/png"
+    store.delete_user("a@x.com")
+    assert store.admin_snapshot(0)["feedback_images"] == []

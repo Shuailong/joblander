@@ -104,3 +104,31 @@ def test_task_label_returned_in_ui_language(tmp_path, monkeypatch):
     A.load_config().raw["ui_lang"] = "en"
     out = c.post("/api/comp/research", data={"keywords": "PM"}).json()
     assert out["task"] and out["label"] and not any("一" <= ch <= "鿿" for ch in out["label"])
+
+
+def test_pasted_leads_pinned_even_when_unscored(tmp_path, monkeypatch):
+    """手动贴入的机会置顶单列（含旧提案），不被折叠进「低匹配」；自动搜到的照旧按分数分组。"""
+    import json
+    from tests.test_cloud_ui import _client
+    c = _client(tmp_path, monkeypatch, cloud=False)
+    d = tmp_path / "ws" / "12-intake"
+    d.mkdir(parents=True, exist_ok=True)
+    mk = lambda name, **kw: (d / name).write_text(json.dumps({"kind": "lead.intake", "approved": None, "dedupe": {}, **kw}))
+    mk("2026-10-17-1-a.json", lead={"company": "PastedCo", "position": "PM"}, fit={}, source_hint="whatsapp",
+       raw_excerpt="hi there", manual=True)
+    mk("2026-10-16-1-b.json", lead={"company": "OldPaste", "position": "PM"}, fit={"fit": 1}, source_hint="linkedin",
+       raw_excerpt="Hiring a PM at OldPaste…")                       # 旧提案：没有 manual 标记
+    mk("2026-10-16-2-c.json", lead={"company": "AutoCo", "position": "PM"}, fit={"fit": 1}, source_hint="linkedin",
+       raw_excerpt="LINKEDIN Product Manager · PM @ AutoCo")
+    mk("2026-10-16-3-d.json", lead={"company": "TargetCo", "position": "PM", "target": True}, fit={"fit": 4},
+       source_hint="targets", raw_excerpt="TARGETS TargetCo · PM @ TargetCo")
+    from joblander.sourcing import save_prefs
+    from joblander.web import app as A
+    save_prefs(A.load_config(), {"targets": ["TargetCo"]})          # 有目标公司时，置顶一节不能被目标公司的岗位顶替
+    html = c.get("/sourcing").text
+    sec = html.split('id="mine"')[1]
+    sec = sec[:sec.index("AutoCo")]                                 # 置顶一节在所有自动搜到的之前
+    assert "PastedCo" in sec and "OldPaste" in sec
+    assert sec.index("PastedCo") < sec.index("OldPaste")            # 新的在前
+    assert html.count("PastedCo") == html.count("OldPaste")         # 只出现在置顶一节，不重复进分组
+    assert "TargetCo" not in html.split('id="mine"')[1].split('id="targets"')[0]

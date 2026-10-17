@@ -557,7 +557,7 @@ _PRIV = {
 <li><b>你提供的内容</b>：简历、战绩库、目标薪资与红线、公司档案、面试笔记、你贴进来的邀约或 JD。</li>
 <li><b>系统生成的内容</b>：匹配评估、尽调报告、面试 brief、定制简历、日记与周报。</li>
 <li><b>用量记录</b>：每次 AI 调用的模型、token 数、费用、耗时、时间，以及是哪个功能发起的（只记功能名称，如「定制简历」，不含内容），用于额度计费与核算各功能的成本。</li>
-<li><b>反馈</b>：你主动提交的反馈内容、所在页面和浏览器标识。</li>
+<li><b>反馈</b>：你主动提交的反馈内容（含你附上的截图）、所在页面和浏览器标识。</li>
 <li><b>功能使用记录</b>：你用了哪些页面和功能、什么时候用的（只记功能名称与时间，不含公司名、简历或任何你写的内容），以及否决机会时选的原因类别（如「地点不对」，不含是哪个岗位），用于看大家卡在哪一步、改进产品。</li>
 <li><b>使用日期</b>：你哪天打开过应用（只记日期，不记做了什么），用于统计活跃人数。</li>
 <li><b>技术日志</b>：请求时间、状态码、IP 地址，用于排障与防滥用；不记录页面路径与内容。</li>
@@ -638,7 +638,7 @@ project's author as a free, invite-only beta. "I" below means the operator.</p>
 <li><b>What you provide</b>: resume, achievement bank, target pay and red lines, company files, interview notes, invitations or JDs you paste.</li>
 <li><b>What the system generates</b>: fit assessments, research reports, interview briefs, tailored resumes, diaries and weekly reports.</li>
 <li><b>Usage records</b>: model, tokens, cost, duration and time of each AI call, and which feature made it (the feature name only, e.g. "tailor resume" — no content), for credit metering and working out what each feature costs.</li>
-<li><b>Feedback</b>: what you submit, the page you were on and your browser's user agent.</li>
+<li><b>Feedback</b>: what you submit (including any screenshots you attach), the page you were on and your browser's user agent.</li>
 <li><b>Feature usage</b>: which pages and features you used and when (the feature name and time only — no company names, resume or anything you wrote), plus the reason category you pick when rejecting a lead (e.g. "wrong location" — not which role), to see where people get stuck and improve the product.</li>
 <li><b>Days of use</b>: which days you opened the app (the date only, not what you did), to count active users.</li>
 <li><b>Technical logs</b>: request time, status code and IP address for troubleshooting and abuse prevention; page paths and content are not logged.</li>

@@ -22,7 +22,7 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
 <link rel="icon" href="/static/logo.svg?v={{ v }}" type="image/svg+xml">
 {% if lang == 'en' %}<script>window.I18N = {{ i18n_js|tojson }};</script>{% endif %}
 <script src="/static/app.js?v={{ v }}" defer></script>
-{% if cloud %}<script>window.jlMe = fetch('/_gw/me').then(r => r.ok ? r.json() : null).catch(() => null);</script>{% endif %}
+{% if cloud %}<script>window.jlMe = fetch('/_gw/me?lang={{ lang }}').then(r => r.ok ? r.json() : null).catch(() => null);</script>{% endif %}
 </head>
 <body>
 <div class="frame">
@@ -97,8 +97,11 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
 <dialog id="dlg-feedback">
   <h3>✉ {{ _('反馈') }}</h3>
   <div class="note" style="margin:0 0 8px">{{ _('哪里不好用、出了什么错、想要什么功能，都可以写。会直接发到作者的邮箱，回复会发到你的登录邮箱。') }}</div>
-  <textarea id="fb-text" style="min-height:140px" placeholder="{{ _('写下你的反馈……') }}"></textarea>
+  <textarea id="fb-text" style="min-height:140px" placeholder="{{ _('写下你的反馈……（可以直接粘贴截图）') }}"></textarea>
+  <div class="fb-shots" id="fb-shots"></div>
   <div class="dlg-ft">
+    <label class="btn fb-add" title="{{ _('最多 3 张') }}">{{ icon("image", 14) }}{{ _('添加截图') }}<input type="file" id="fb-file" accept="image/*" multiple hidden></label>
+    <span class="sp"></span>
     <button class="btn" onclick="this.closest('dialog').close()">{{ _('取消') }}</button>
     <button class="btn pri" onclick="sendFeedback(this)">{{ _('发送') }}</button>
   </div>
@@ -132,18 +135,57 @@ async function sendCreditReq(btn){
                  : {{ _('提交失败：')|jsq }} + out.error);
   } finally { btn.disabled = false; }
 }
+// 反馈截图：粘贴（Cmd/Ctrl+V）或选文件，最多 3 张；发送前在浏览器里缩到最长边 1600 像素再传
+const fbShots = [];
+async function fbShrink(file){
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+}
+async function fbAdd(files){
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    if (fbShots.length >= 3) { toast({{ _('最多 3 张')|jsq }}); break; }
+    try { fbShots.push(await fbShrink(f)); } catch (e) { toast({{ _('这张图读不了')|jsq }}); }
+  }
+  fbRender();
+}
+function fbRender(){
+  const box = document.getElementById('fb-shots'); box.innerHTML = '';
+  fbShots.forEach((b, i) => {
+    const w = document.createElement('span'); w.className = 'fb-shot';
+    const img = document.createElement('img'); img.src = URL.createObjectURL(b); img.alt = '';
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', {{ _('移除')|jsq }});
+    x.onclick = () => { fbShots.splice(i, 1); fbRender(); };
+    w.append(img, x); box.append(w);
+  });
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const d = document.getElementById('dlg-feedback'); if (!d) return;
+  d.addEventListener('paste', e => {
+    const files = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => f.type.startsWith('image/'));
+    if (files.length) { e.preventDefault(); fbAdd(files); }
+  });
+  document.getElementById('fb-file').addEventListener('change', e => { fbAdd([...e.target.files]); e.target.value = ''; });
+});
 async function sendFeedback(btn){
   const msg = gv('fb-text').trim();
-  if (msg.length < 3) { toast({{ _('先写点内容')|jsq }}); return; }
+  if (msg.length < 3 && !fbShots.length) { toast({{ _('先写点内容')|jsq }}); return; }
   btn.disabled = true;
   const fd = new FormData();
   fd.append('message', msg); fd.append('page', location.pathname); fd.append('lang', document.documentElement.lang);
+  fbShots.forEach((b, i) => fd.append('image', b, `shot-${i + 1}.jpg`));
   try {
     const r = await fetch('/_gw/feedback', {method: 'POST', body: fd});
     const out = r.ok ? await r.json() : {error: r.status};
-    if (out.ok) { toast({{ _('已发送，谢谢！')|jsq }}); document.getElementById('fb-text').value = '';
+    if (out.ok) { toast({{ _('已发送，谢谢！')|jsq }}); document.getElementById('fb-text').value = ''; fbShots.length = 0; fbRender();
                   btn.closest('dialog').close(); }
-    else toast(out.error === 'rate' ? {{ _('发得太频繁了，过一会儿再试')|jsq }} : {{ _('发送失败：')|jsq }} + out.error);
+    else toast(out.error === 'rate' ? {{ _('发得太频繁了，过一会儿再试')|jsq }}
+               : out.error === 'image_size' ? {{ _('截图太大了（单张最多 2 MB）')|jsq }}
+               : out.error === 'image_type' ? {{ _('只支持 PNG / JPEG / WebP / GIF 截图')|jsq }}
+               : {{ _('发送失败：')|jsq }} + out.error);
   } finally { btn.disabled = false; }
 }
 </script>
@@ -159,7 +201,7 @@ async function sendFeedback(btn){
   <select id="gi-src"><option>whatsapp</option><option>linkedin</option><option>email</option><option>paste</option></select>
   <div class="dlg-ft">
     <button class="btn" onclick="this.closest('dialog').close()">{{ _('取消') }}</button>
-    <button class="btn pri" onclick="const f=document.getElementById('gi-file');const d={text:gv('gi-text'),source:gv('gi-src')};if(f.files.length)d.file=f.files[0];post('/api/intake',d,{btn:this,ok:{{ _('已入待入池')|jsq }},then:()=>location='/sourcing'})">{{ _('抽取 → 待入池') }}</button>
+    <button class="btn pri" onclick="const f=document.getElementById('gi-file');const d={text:gv('gi-text'),source:gv('gi-src')};if(f.files.length)d.file=f.files[0];post('/api/intake',d,{btn:this,quiet:true,then:o=>{toast(o&&o.followup?{{ _('这家已在作战室：更新挂在公司档案里，等你批准')|jsq }}:{{ _('已入待入池')|jsq }});setTimeout(()=>{location=(o&&o.url)||'/sourcing'},600)}})">{{ _('抽取 → 待入池') }}</button>
   </div>
 </dialog>
 
