@@ -70,6 +70,8 @@ class Settings:
     reclaim_idle_days: int = 0   # （Fly）注册满这么多天、这么久没自己打开过 → 回收机器（留卷）；0 = 不回收
     reclaim_ghost_days: int = 0  # （Fly）注册满这么多天、一次 AI 都没用过、这么久没来 → 回收；0 = 不回收
     monthly_budget_usd: float = 0.0   # 全平台每月 AI 预算（计量口按它熔断）；0 = 不设上限
+    model_prices: dict = field(default_factory=dict)   # 计量价目表（后台成本对账：拿 OpenAI 的 token 按它重算）
+    openai_project: str = ""     # 成本对账对哪个 OpenAI 项目；空 = 取花费最多的那个
 
 
 # ---------- 来源：从哪来的（来源网站域名 + utm 标签），只记第一次 ----------
@@ -787,7 +789,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                                   if mail_on() else None),
                             budget=(store.spent_since(datetime.now(ZoneInfo(settings.timezone)).replace(
                                 day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()),
-                                settings.monthly_budget_usd), lang=lg)
+                                settings.monthly_budget_usd), lang=lg,
+                            prices=settings.model_prices, openai_project=settings.openai_project)
         if lang_q in ("zh", "en"):
             resp.set_cookie("jl_admin_lang", lang_q, max_age=365 * 86400, samesite="lax", httponly=True, secure=True)
         return resp

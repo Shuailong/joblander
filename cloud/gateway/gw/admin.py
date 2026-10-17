@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from fastapi.responses import HTMLResponse
 
 from gw import pages
-from gw import admin_en
+from gw import admin_en, recon
 from gw.geo import mask_ip
 
 DAYS = 30
@@ -142,6 +142,7 @@ CSS = """
 .share{display:inline-block;width:70px;height:7px;border-radius:4px;background:var(--surface-2);vertical-align:1px;margin-left:6px;overflow:hidden}
 .share i{display:block;height:100%;background:var(--accent);opacity:.75}
 .foot{color:var(--ink-3);font-size:12px}
+.adm td.bad{color:var(--red);font-weight:600}.adm tr.tot td{border-top:1px solid var(--line);font-weight:600}
 .foot a{color:inherit}
 @media (max-width:820px){.geo2{grid-template-columns:1fr}.srch input{width:150px}}
 @media (max-width:820px){.grid2{grid-template-columns:1fr}.adm{padding:18px 16px 40px}.adm header .when{display:none}}
@@ -373,7 +374,8 @@ box.querySelector('.zre').onclick=()=>svg.transition().call(z.transform,d3.zoomI
 
 def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, flash: str = "",
            asleep: set[str] | None = None, params: dict | None = None, mail: dict | None = None,
-           now: float | None = None, budget: tuple[float, float] | None = None, lang: str = "zh") -> HTMLResponse:
+           now: float | None = None, budget: tuple[float, float] | None = None, lang: str = "zh",
+           prices: dict | None = None, openai_project: str = "") -> HTMLResponse:
     now = now or time.time()
     if lang == "en":                                   # 国家名按英文（离线库记的是中文名）；其余文案出页前整页翻
         snap = {**snap, "geo": [{**g, "country_name": admin_en.country(g["country"], g["country_name"])}
@@ -644,6 +646,8 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
                       for k, v in model_rows) + '</table>' + model_pg
                   if by_model else f'<p class="empty">{DAYS} 天内没有调用</p>')
 
+    recon_html = recon.render(snap.get("openai_bill"), usage, prices or {}, openai_project, now, lambda ts: _t(ts, tz))
+
     # ---- 按功能花费 + 每人花费分布 ----
     by_feat: dict[str, list] = defaultdict(lambda: [0, set(), 0.0, 0, 0])   # 调用 / 人 / 花费 / 耗时和 / 有耗时的次数
     per_user: dict[str, float] = defaultdict(float)
@@ -844,6 +848,7 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 <div class="card" id="featcost"><h2>按功能花费 <small>近 {DAYS} 天 · 引擎带来的功能标签</small></h2>{featcost_html}</div>
 <div class="card" id="sources"><h2>来源 <small>用户从哪来的</small></h2>{src_html}</div>
 <div class="card" id="models"><h2>按模型 <small>近 {DAYS} 天</small></h2>{model_html}</div>
+<div class="card" id="recon"><h2>成本对账 <small>我们记的账 vs OpenAI 账单 · 按 UTC 日</small></h2>{recon_html}</div>
 <div class="card" id="errors"><h2>AI 调用失败 <small>上游限流 / 额度 / 网络 · 首次出现会邮件告警</small></h2>{err_html}</div>
 <div class="card" id="feedback"><h2>最近反馈 <small>✉ = 已进每日汇总邮件</small></h2>{fb_html}</div>
 <div class="card" id="grants"><h2>额度发放</h2>{gr_html}</div>

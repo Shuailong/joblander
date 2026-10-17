@@ -1406,6 +1406,9 @@ def test_admin_follows_admin_language(store):
     store.invite("inv@x.com")
     store.request_credit("ro@x.com", "在投三家公司，希望多给点额度")
     store.grant("ro@x.com", 1.0, "admin")
+    store.charge("ro@x.com", "m-pro", 0, 0, 0.0, note="no_usage")
+    store.charge("ro@x.com", "search:tavily", 0, 0, 0.01)
+    store.set_kv("openai_bill", json.dumps(_bill(_time.time())))     # 成本对账卡片也得翻干净
     boss = _client(store, _fly([]), _upstream([]), "boss@x.com")
     zh = boss.get("/_gw/admin").text
     assert "用户增长" in zh and "罗马尼亚" in zh
@@ -1416,3 +1419,106 @@ def test_admin_follows_admin_language(store):
     assert not re.findall(r"[㐀-鿿]+", left), sorted(set(re.findall(r"[^<>\"'\n]*[㐀-鿿][^<>\"'\n]*", left)))
     assert "User growth" in boss.get("/_gw/admin").text                         # 记住了：下次不带参数也是英文
     assert "用户增长" in boss.get("/_gw/admin?lang=zh").text
+
+
+# ---------- 成本对账 ----------
+
+def _bill(now: float) -> dict:
+    """计量服务存进 kv 的 OpenAI 账单（gw.openai_bill.fetch 的输出）：昨天 proj_a 花 $0.50、proj_b $0.10。"""
+    from gw.openai_bill import utc_day
+    y = utc_day(now - 86400)
+    return {"at": now, "tried": now, "start": int(now // 86400 * 86400 - 29 * 86400),
+            "projects": {"proj_a": "joblander", "proj_b": "playground"},
+            "costs": [{"day": y, "project": "proj_a", "line_item": "m-pro, input", "usd": 0.30},
+                      {"day": y, "project": "proj_a", "line_item": "m-pro, output", "usd": 0.20},
+                      {"day": y, "project": "proj_b", "line_item": "m-pro, input", "usd": 0.10}],
+            "usage": [{"day": y, "project": "proj_a", "model": "m-pro-2026-09-01", "input": 200_000, "cached": 150_000,
+                       "output": 20_000, "requests": 12},
+                      {"day": y, "project": "proj_b", "model": "m-pro", "input": 50_000, "cached": 0,
+                       "output": 0, "requests": 3}]}
+
+
+def test_meter_records_cached_tokens_and_dropped_streams(store):
+    _, key = store.create("a@x.com", 5.0)
+
+    def handler(req: httpx.Request):
+        if json.loads(req.content).get("stream"):                  # 流在 usage 之前就结束了
+            return httpx.Response(200, content=b'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n',
+                                  headers={"content-type": "text/event-stream"})
+        return httpx.Response(200, json={"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10,
+                                                                  "prompt_tokens_details": {"cached_tokens": 80}}})
+    c = TestClient(create_meter_app(store, "sk", PRICES, httpx.AsyncClient(transport=httpx.MockTransport(handler))))
+    h = {"Authorization": f"Bearer {key}"}
+    assert c.post("/v1/chat/completions", headers=h, json={"model": "m-pro"}).status_code == 200
+    assert c.post("/v1/chat/completions", headers=h, json={"model": "m-pro", "stream": True}).status_code == 200
+    rows = store.admin_snapshot(0)["usage"]
+    assert [(r["prompt_tokens"], r["cached_tokens"], r["note"]) for r in rows] == [(100, 80, None), (0, None, "no_usage")]
+    assert store.get("a@x.com").spent_usd == pytest.approx((100 * 2 + 10 * 8) / 1e6)   # 计费照旧按全价
+
+
+def test_meter_pulls_openai_bill_with_admin_key(store):
+    """配了 Admin key：记账时发现账单该拉了就后台拉（Costs / Usage / 项目，分页取完），存进 kv；失败记原因。"""
+    _, key = store.create("a@x.com", 5.0)
+    calls: list = []
+
+    def handler(req: httpx.Request):
+        if req.url.path.endswith("/chat/completions"):
+            return httpx.Response(200, json={"usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+        calls.append((req.url.path, dict(req.url.params.multi_items()), req.headers["authorization"]))
+        if req.url.path.endswith("/costs"):
+            if "page" not in req.url.params:
+                return httpx.Response(200, json={"data": [{"start_time": 86400 * 20000, "results": [
+                    {"amount": {"value": 0.3, "currency": "usd"}, "line_item": "m-pro, input", "project_id": "p1"}]}],
+                    "has_more": True, "next_page": "pg2"})
+            return httpx.Response(200, json={"data": [{"start_time": 86400 * 20001, "results": [
+                {"amount": {"value": 0.2}, "line_item": "m-pro, output", "project_id": "p1"}]}], "has_more": False})
+        if req.url.path.endswith("/usage/completions"):
+            return httpx.Response(200, json={"data": [{"start_time": 86400 * 20000, "results": [
+                {"input_tokens": 10, "input_cached_tokens": 4, "output_tokens": 2, "num_model_requests": 1,
+                 "model": "m-pro", "project_id": "p1"}]}], "has_more": False})
+        return httpx.Response(200, json={"data": [{"id": "p1", "name": "joblander"}], "has_more": False})
+    c = TestClient(create_meter_app(store, "sk", PRICES, httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+                                    openai_admin_key="sk-admin-ro"))
+    assert c.post("/v1/chat/completions", headers={"Authorization": f"Bearer {key}"}, json={"model": "m-pro"}).status_code == 200
+    _wait(lambda: json.loads(store.get_kv("openai_bill") or "{}").get("projects"))
+    bill = json.loads(store.get_kv("openai_bill"))
+    assert [c["usd"] for c in bill["costs"]] == [0.3, 0.2] and bill["projects"] == {"p1": "joblander"}
+    assert bill["usage"][0]["cached"] == 4 and bill["costs"][0]["day"] == "2024-10-04"
+    assert {a for _, _, a in calls} == {"Bearer sk-admin-ro"}
+    costs_q = next(p for path, p, _ in calls if path.endswith("/costs"))
+    assert costs_q["bucket_width"] == "1d" and costs_q["group_by"] in ("project_id", "line_item")
+    n = len(calls)
+    c.post("/v1/chat/completions", headers={"Authorization": f"Bearer {key}"}, json={"model": "m-pro"})
+    assert len(calls) == n                                         # 6 小时内不重拉
+
+    from gw import openai_bill
+    import asyncio
+    bad = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(403, json={})))
+    asyncio.run(openai_bill.sync(store, bad, "sk-x"))
+    kept = json.loads(store.get_kv("openai_bill"))
+    assert kept["error"] == "HTTP 403" and kept["projects"] == {"p1": "joblander"}   # 失败留着上一份
+
+
+def test_admin_cost_reconciliation(store):
+    import re
+    import time as _time
+    from gw import admin
+    now = _time.time()
+    store.create("a@x.com", 5.0)
+    store.charge("a@x.com", "m-pro", 200_000, 20_000, 0.56, cached=150_000)   # 200k × $2 + 20k × $8 = $0.56
+    store.charge("a@x.com", "search:tavily", 0, 0, 0.01)
+    store.charge("a@x.com", "m-pro", 0, 0, 0.0, note="no_usage")
+    store.db.execute("UPDATE usage SET at = ?", (now - 86400,))
+    store.set_kv("openai_bill", json.dumps(_bill(now)))
+    snap = store.admin_snapshot(now - 30 * 86400)
+    html = admin.render(snap, low_usd=0.5, tz_name="UTC", privacy_version="v2", now=now, prices=PRICES).body.decode()
+    card = html[html.index('id="recon"'):]
+    card = card[:card.index('<div class="card"')]
+    assert "成本对账" in card and "joblander" in card and "playground $0.10" in card
+    # 我们记 $0.56（搜索不算）· 按我们价目重算 OpenAI 的 token 也是 $0.56 · 实际 $0.50 → 差 -$0.06
+    assert re.search(r"\$0\.56</td><td class=\"n\">\$0\.56</td><td class=\"n\">\$0\.50</td><td[^>]*>-\$0\.06 \(-11%\)", card)
+    assert "150,000" in card and "1 次流式调用" in card and "搜索（Tavily）$0.01" in card
+    assert "m-pro-2026-09-01" not in card                           # 带日期的模型名对回价目表
+    snap["openai_bill"] = None
+    empty = admin.render(snap, low_usd=0.5, tz_name="UTC", privacy_version="v2", now=now, prices=PRICES).body.decode()
+    assert "还没有 OpenAI 账单数据" in empty

@@ -125,13 +125,14 @@ resource "google_service_account_iam_member" "worker_acts_as_tasks" {
 
 locals {
   external_secrets = ["openai-api-key", "tavily-api-key", "google-oauth-client-id",
-  "google-oauth-client-secret", "resend-api-key", "model-prices"]
+  "google-oauth-client-secret", "resend-api-key", "model-prices", "openai-admin-key"]
   generated_secrets = ["session-secret", "tenant-token-secret", "log-salt", "db-gateway-password",
   "db-engine-owner-password", "db-engine-app-password"]
   secret_access = {
     gateway = ["google-oauth-client-id", "google-oauth-client-secret", "session-secret",
     "tenant-token-secret", "resend-api-key", "db-gateway-password", "model-prices", "log-salt"]
-    meter   = ["openai-api-key", "tavily-api-key", "model-prices", "db-gateway-password", "log-salt", "resend-api-key"]
+    meter = ["openai-api-key", "tavily-api-key", "model-prices", "db-gateway-password", "log-salt", "resend-api-key",
+    "openai-admin-key"] # 只读 Admin key：拉 OpenAI 账单做成本对账
     engine  = ["tenant-token-secret", "db-engine-app-password", "log-salt"]
     worker  = ["tenant-token-secret", "db-engine-app-password", "log-salt"]
     migrate = ["db-engine-owner-password", "db-engine-app-password"]

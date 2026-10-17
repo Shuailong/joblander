@@ -87,6 +87,8 @@ def build():
         # 回收闲置机器只对 Fly（每人一台机器）有意义；GCP 是共享服务，没有机器可回收
         reclaim_idle_days=0 if gcp() else int(env("RECLAIM_IDLE_DAYS", "7")),
         reclaim_ghost_days=0 if gcp() else int(env("RECLAIM_GHOST_DAYS", "3")),
+        model_prices=prices,
+        openai_project=env("OPENAI_PROJECT_ID", ""),
     )
     if settings.mail_from:                   # 有了已验证域名，给管理员的通知也用它发
         settings.feedback_from = settings.mail_from
@@ -141,7 +143,8 @@ def build():
                              low_balance_usd=settings.low_balance_usd,
                              on_low=on_low if settings.mail_from else None, on_error=on_error,
                              timezone=settings.timezone, trust_tenant_header=gcp(),
-                             monthly_budget_usd=settings.monthly_budget_usd, on_budget=on_budget)
+                             monthly_budget_usd=settings.monthly_budget_usd, on_budget=on_budget,
+                             openai_admin_key=env("OPENAI_ADMIN_KEY", ""))
     return web, meter
 
 

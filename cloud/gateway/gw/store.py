@@ -129,6 +129,8 @@ class Store:
                 pass
         for t, col in (("usage", "feature TEXT"),           # 花在哪个功能上（引擎带来的路由模板 / 定时作业名）
                        ("usage", "latency_ms INTEGER"),     # 上游从发出到收完用了多久
+                       ("usage", "cached_tokens INTEGER"),  # 输入里命中 OpenAI 缓存的部分（成本对账用；计费照旧按全价）
+                       ("usage", "note TEXT"),              # no_usage = 流在 usage 到达前断了：OpenAI 照收，我们记不到量
                        ("ai_errors", "feature TEXT")):
             try:
                 self.db.execute(f"ALTER TABLE {t} ADD COLUMN {col}")
@@ -308,13 +310,14 @@ class Store:
             self._grant(email, amount, reason)
 
     def charge(self, email: str, model: str, prompt: int, completion: int, cost: float,
-               low_at: float | None = None, feature: str | None = None, latency_ms: int | None = None) -> bool:
+               low_at: float | None = None, feature: str | None = None, latency_ms: int | None = None,
+               cached: int | None = None, note: str | None = None) -> bool:
         """记账。给了 low_at 时：余额这次跌破 low_at 且还没提醒过 → 记下已提醒并返回 True。"""
         e = email.lower()
         with self.lock:
             self.db.execute("INSERT INTO usage (email, model, prompt_tokens, completion_tokens, "
-                            "cost_usd, at, feature, latency_ms) VALUES (?,?,?,?,?,?,?,?)",
-                            (e, model, prompt, completion, cost, time.time(), feature, latency_ms))
+                            "cost_usd, at, feature, latency_ms, cached_tokens, note) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (e, model, prompt, completion, cost, time.time(), feature, latency_ms, cached, note))
             self.db.execute("UPDATE users SET spent_usd = spent_usd + ? WHERE email=?", (cost, e))
             if low_at is None:
                 return False
@@ -395,7 +398,8 @@ class Store:
                        "u.privacy_version, u.machine_id, u.error, u.low_notified_at, "
                        "MAX(g.at) AS last_at, COUNT(g.id) AS calls FROM users u "
                        "LEFT JOIN usage g ON g.email = u.email GROUP BY u.email ORDER BY last_at DESC, u.created_at DESC"),
-            "usage": q("SELECT email, model, prompt_tokens, completion_tokens, cost_usd, at, feature, latency_ms "
+            "usage": q("SELECT email, model, prompt_tokens, completion_tokens, cost_usd, at, feature, latency_ms, "
+                       "cached_tokens, note "
                        "FROM usage WHERE at >= ? ORDER BY at", since),
             "active_days": q("SELECT email, day FROM active_days WHERE day >= ?",
                              time.strftime("%Y-%m-%d", time.gmtime(since - 86400))),
@@ -417,6 +421,7 @@ class Store:
             "geo": q("SELECT email, ip, country, country_name, region, city, lat, lon, at FROM geo"),
             "sources": q("SELECT email, ref, utm_source, utm_medium, utm_campaign, at FROM sources"),
             "grants": q("SELECT email, amount_usd, reason, at FROM grants ORDER BY id DESC LIMIT 2000"),
+            "openai_bill": self.get_kv("openai_bill"),           # 计量服务定期拉的 OpenAI 账单（JSON），成本对账用
         }
 
     # ---------- 发信队列 ----------

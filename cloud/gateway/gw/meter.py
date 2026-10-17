@@ -23,6 +23,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from gw import openai_bill
 from gw.store import Store
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -44,6 +45,12 @@ def _reject(msg: str, status: int = 400, kind: str = "invalid_request") -> JSONR
     return JSONResponse({"error": {"message": msg, "type": kind}}, status_code=status)
 
 
+def cached_of(usage: dict) -> int | None:
+    """OpenAI usage 里命中缓存的输入 token（prompt_tokens_details.cached_tokens）；没给就是不知道。"""
+    v = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+    return int(v) if isinstance(v, (int, float)) else None
+
+
 def cost_usd(prices: dict, model: str, prompt: int, completion: int) -> float:
     p = prices[model]
     return (prompt * p["input"] + completion * p["output"]) / 1_000_000
@@ -60,7 +67,8 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
                      on_error: Callable[[int, str], Awaitable[None]] | None = None,
                      timezone: str = "Asia/Singapore", trust_tenant_header: bool = False,
                      monthly_budget_usd: float = 0.0,
-                     on_budget: Callable[[float, float, float], Awaitable[None]] | None = None) -> FastAPI:
+                     on_budget: Callable[[float, float, float], Awaitable[None]] | None = None,
+                     openai_admin_key: str = "") -> FastAPI:
     """trust_tenant_header（GCP 形态）：调用方只可能是引擎 / 任务服务（Cloud Run IAM 保证），
     它们在 X-Joblander-Tenant 里指明账户；Fly 形态按每台机器的计量子 key 认人。"""
     app = FastAPI(title="joblander-meter")
@@ -114,16 +122,29 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
             store.set_kv(k, str(hit))
             spawn(on_budget(hit, spent, monthly_budget_usd))
 
+    bill = {"checked": 0.0}
+
+    def maybe_sync_bill() -> None:
+        """配了 OpenAI Admin key 时，记账顺手看一眼账单是不是该重拉了（每 6 小时一次，后台跑）。"""
+        now = time.time()
+        if not openai_admin_key or now - bill["checked"] < 300:
+            return
+        bill["checked"] = now
+        if openai_bill.due(store.get_kv(openai_bill.KV_KEY), now):
+            spawn(openai_bill.sync(store, http, openai_admin_key))
+
     def charge(email: str, model: str, pt: int, ct: int, cost: float,
-               feature: str | None = None, t0: float | None = None) -> None:
+               feature: str | None = None, t0: float | None = None,
+               cached: int | None = None, note: str | None = None) -> None:
         """记账；余额首次跌破提醒线时异步发提醒（发信失败不影响计量）。"""
         latency = int((time.monotonic() - t0) * 1000) if t0 else None
         if store.charge(email, model, pt, ct, cost, low_at=low_balance_usd if on_low else None,
-                        feature=feature, latency_ms=latency):
+                        feature=feature, latency_ms=latency, cached=cached, note=note):
             spawn(on_low(email))
         month_spent()                                   # 先确保缓存是本月的，再累加
         month["spent"] += cost
         check_budget_levels()
+        maybe_sync_bill()
 
     def failed(email: str, model: str, status: int, body: bytes | dict | None, feature: str | None = None) -> None:
         """上游失败记一条（状态码 + OpenAI 的错误类型，如 rate_limit_exceeded / insufficient_quota），并通知告警。"""
@@ -225,7 +246,7 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
             u = out.get("usage") or {}
             if r.status_code < 400:
                 pt, ct = u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0
-                charge(user.email, model, pt, ct, cost_usd(prices, model, pt, ct), feature, t0)
+                charge(user.email, model, pt, ct, cost_usd(prices, model, pt, ct), feature, t0, cached_of(u))
             return JSONResponse(out, status_code=r.status_code)
 
         req = http.build_request("POST", OPENAI_URL, json=body, headers=headers)
@@ -258,7 +279,9 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
                 await upstream.aclose()
                 pt, ct = usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0
                 if pt or ct:
-                    charge(user.email, model, pt, ct, cost_usd(prices, model, pt, ct), feature, t0)
+                    charge(user.email, model, pt, ct, cost_usd(prices, model, pt, ct), feature, t0, cached_of(usage))
+                else:                            # 流在 usage 到达前断了：OpenAI 照样收钱，我们只能记下「有这么一次」
+                    charge(user.email, model, 0, 0, 0.0, feature, t0, note="no_usage")
 
         return StreamingResponse(relay(), status_code=upstream.status_code,
                                  media_type="text/event-stream")
