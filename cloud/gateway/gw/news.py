@@ -15,6 +15,19 @@ SHOW_DAYS = 14
 KINDS = {"new": ("新功能", "New"), "better": ("改进", "Improved"), "status": ("服务状态", "Status")}
 
 NEWS = [
+    {"date": "2026-10-17", "kind": "better", "tone": "ok",
+     "zh": ("搬到了新的服务器",
+            "Joblander 今晚从原来的服务器搬到了 Google Cloud（仍在新加坡）。原来每个人一台独立机器，用户一多就碰到了容量上限，"
+            "有几位朋友因此没能开通——搬过来以后不再有这个限制，也更稳定。<br><br>"
+            "<b>你什么都不用做</b>：账号、简历、战绩库、作战室、生成过的所有文件都已原样搬过来，逐个文件核对过；登录状态也保留着。"
+            "每个账户的数据仍然单独隔离、单独加密。隐私说明随之更新（列出了新的处理方与存放方式），下次打开时会请你过目确认。"),
+     "en": ("We've moved to new servers",
+            "Tonight Joblander moved from its old servers to Google Cloud (still in Singapore). We used to run one machine per "
+            "person, which hit a capacity limit as more of you joined — a few people couldn't get set up because of it. "
+            "That limit is gone now, and things are more reliable.<br><br>"
+            "<b>Nothing for you to do</b>: your account, resume, Arsenal, War Room and every file you generated came across "
+            "as is, checked file by file, and you stay signed in. Each account's data is still isolated and encrypted on its "
+            "own. The privacy notice is updated to match (new processors and storage); you'll be asked to review it next time.")},
     {"date": "2026-10-17", "kind": "new", "tone": "ok",
      "zh": ("按你所在的地区找岗位",
             "Joblander 最初是按新加坡做的，现在按你所在的地区来：<br>"
