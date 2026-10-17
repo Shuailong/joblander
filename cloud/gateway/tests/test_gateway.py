@@ -1281,7 +1281,7 @@ def test_me_carries_latest_news_in_users_language(store, monkeypatch):
     store.create("a@x.com", 2.0)
     c = _client(store, _fly([]), _upstream([]), "a@x.com")
     c.cookies.set("jl_lang", "en")
-    assert c.get("/_gw/me").json()["news"] == {"date": "2026-10-15", "tone": "ok", "title": "AI is back",
+    assert c.get("/_gw/me").json()["news"] == {"date": "2026-10-15", "tone": "ok", "kind": "", "title": "AI is back",
                                                "url": "/_gw/news?lang=en"}
     monkeypatch.setattr(news, "date", type("D", (date,), {"today": classmethod(lambda c: date(2026, 12, 1))}))
     assert c.get("/_gw/me").json()["news"] is None

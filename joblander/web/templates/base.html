@@ -50,7 +50,7 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
       {% if cloud %}
       <button type="button" class="acct-btn" id="acct-btn" aria-haspopup="menu" aria-expanded="false" onclick="acctMenu(event)">
         <span class="av" id="acct-av">{{ icon("user", 14) }}</span><span class="em" id="acct-em">{{ _('账户') }}</span>
-        <span class="lowdot" id="acct-low" hidden></span>{{ icon("updown", 14, cls="chev") }}</button>
+        <span class="lowdot" id="acct-low" hidden></span><span class="newdot" id="acct-new" hidden></span>{{ icon("updown", 14, cls="chev") }}</button>
       {% else %}<div class="fl engine-st"><span class="dot"></span>{{ _('引擎在线（本机）') }}</div>
       <button type="button" class="acct-btn more-btn" id="acct-btn" aria-haspopup="menu" aria-expanded="false" aria-label="{{ _('更多') }}" onclick="acctMenu(event)">{{ icon("more", 20) }}</button>{% endif %}
     </div>
@@ -77,7 +77,7 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
   {% if cloud %}<a role="menuitem" class="m-only" href="#" onclick="dlg('dlg-feedback');return false">{{ icon("message", 16) }}{{ _('反馈') }}</a>
   {% else %}<a role="menuitem" class="m-only" href="https://github.com/Shuailong/joblander/issues" target="_blank">{{ icon("message", 16) }}{{ _('反馈') }}</a>{% endif %}
   {% if cloud %}<a role="menuitem" href="/_gw/privacy" target="_blank">{{ icon("shield", 16) }}{{ _('隐私说明') }}</a>
-  <a role="menuitem" href="/_gw/news" target="_blank">{{ icon("book", 16) }}{{ _('更新日志') }}</a>
+  <a role="menuitem" href="/_gw/news" target="_blank" id="menu-news">{{ icon("book", 16) }}{{ _('更新日志') }}<span class="newtag" id="menu-newtag" hidden>{{ _('新') }}</span></a>
   <a role="menuitem" href="/_gw/admin" id="acct-admin" hidden>{{ icon("gauge", 16) }}{{ _('管理后台') }}</a>{% endif %}
   <div class="mrow m-only"><span>{{ _('外观') }}</span>
     <div class="theme-sw" role="group" aria-label="{{ _('主题') }}">
@@ -176,22 +176,37 @@ jlMe.then(me => {
   $('acct-hd').textContent = me.email;
   $('acct-admin').hidden = !me.admin;
   $('acct-low').hidden = $('acct-lowtag').hidden = !me.low;
-  // 网关的最新公告（故障恢复等）：顶部一条，可关掉；关掉的按日期记住
-  let seen = '';
-  try { seen = localStorage.getItem('jl_news_seen') || ''; } catch (e) {}
-  if (me.news && me.news.date !== seen) {
-    const bar = document.createElement('div');
-    bar.className = 'sentinel ' + (me.news.tone === 'warn' ? 'warn' : 'pass') + ' newsbar';
-    bar.style.margin = '0 0 12px';
-    const t = document.createElement('span');
-    t.textContent = me.news.date.slice(5) + ' · ' + me.news.title + ' ';
+  // 网关的最新公告。不打扰：只在首页（指挥中心）放一张小卡片，看过（点详情 / 关掉 / 显示满 3 次）就不再出现；
+  // 其他页面只在头像与菜单「更新日志」上留一个「新」。例外：故障进行中（warn）每页顶部都提示。
+  const N = me.news, store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch (e) { return null; } };
+  const markSeen = () => { if (N) store('jl_news_seen', N.date); $('acct-new').hidden = true; $('menu-newtag').hidden = true; };
+  if (N && N.date !== store('jl_news_seen')) {
+    $('acct-new').hidden = $('menu-newtag').hidden = false;
+    $('menu-news').addEventListener('click', markSeen);
+    const kinds = {'new': {{ _('新功能')|jsq }}, 'better': {{ _('改进')|jsq }}, 'status': {{ _('服务状态')|jsq }}};
+    const card = document.createElement('div');
+    card.className = 'newscard' + (N.tone === 'warn' ? ' warn' : '');
+    card.setAttribute('role', 'status');
+    const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = kinds[N.kind] || {{ _('更新')|jsq }};
+    const title = document.createElement('b'); title.textContent = N.title;
+    const when = document.createElement('span'); when.className = 'when'; when.textContent = N.date.slice(5);
     const a = document.createElement('a');
-    a.href = me.news.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = {{ _('详情')|jsq }} + ' →';
+    a.href = N.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = {{ _('详情')|jsq }} + ' →';
+    a.addEventListener('click', () => { markSeen(); card.remove(); });
     const x = document.createElement('button');
-    x.type = 'button'; x.className = 'newsx'; x.setAttribute('aria-label', {{ _('关掉这条')|jsq }}); x.textContent = '×';
-    x.onclick = () => { bar.remove(); try { localStorage.setItem('jl_news_seen', me.news.date); } catch (e) {} };
-    bar.append(t, a, x);
-    document.querySelector('.main').prepend(bar);
+    x.type = 'button'; x.className = 'x'; x.setAttribute('aria-label', {{ _('关掉这条')|jsq }}); x.textContent = '×';
+    x.onclick = () => { markSeen(); card.remove(); };
+    card.append(tag, title, when, a, x);
+    const main = document.querySelector('.main');
+    if (N.tone === 'warn') {                                   // 故障进行中：每页顶部
+      main.prepend(card);
+    } else if (location.pathname === '/') {                    // 其他公告：只在首页、标题与概况之后
+      const anchor = main.querySelector('h2');
+      anchor ? anchor.before(card) : main.append(card);
+      const n = +(store('jl_news_views:' + N.date) || 0) + 1;  // 显示满 3 次就算看过
+      store('jl_news_views:' + N.date, n);
+      if (n >= 3) store('jl_news_seen', N.date);
+    }
   }
   if (me.balance_usd <= 0.05) {
     const bar = document.createElement('div');

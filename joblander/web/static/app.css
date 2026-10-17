@@ -209,8 +209,17 @@ td .pos{color:var(--ink-2);font-size:12.5px}
 .sentinel{font-size:12.5px;border-radius:var(--radius-sm);padding:8px 12px;margin-top:8px;white-space:pre-wrap;border:1px solid transparent}
 .sentinel.warn{background:var(--amber-soft);color:var(--amber);border-color:color-mix(in srgb,var(--amber) 22%,transparent)}
 .sentinel.pass{background:var(--green-soft);color:var(--green);border-color:color-mix(in srgb,var(--green) 22%,transparent)}
-.newsbar{display:flex;align-items:center;gap:6px;white-space:normal}.newsbar a{color:inherit;text-decoration:underline}
-.newsx{margin-left:auto;border:0;background:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 4px;opacity:.7}.newsx:hover{opacity:1}
+.newscard{display:flex;align-items:center;gap:10px;margin:0 0 18px;padding:10px 14px;border-radius:var(--radius-sm);
+  background:var(--surface);border:1px solid var(--line);font-size:13px;color:var(--ink-2)}
+.newscard .tag{flex:none;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;color:var(--accent);background:var(--accent-soft)}
+.newscard b{color:var(--ink);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.newscard .when{color:var(--ink-3);font-variant-numeric:tabular-nums;flex:none}
+.newscard a{margin-left:auto;flex:none;color:var(--accent)}
+.newscard .x{flex:none;border:0;background:none;color:var(--ink-3);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}.newscard .x:hover{color:var(--ink)}
+.newscard.warn{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber) 25%,transparent)}.newscard.warn .tag{color:var(--amber);background:transparent;border:1px solid currentColor}
+.acct-btn .newdot{position:absolute;left:14px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 2px var(--brand-bg)}
+.acct-menu .newtag{margin-left:auto;font-size:11px;font-weight:600;color:var(--accent)}
+@media (max-width:900px){.newscard .when{display:none}}
 .sentinel.block{background:var(--red-soft);color:var(--red);border-color:color-mix(in srgb,var(--red) 22%,transparent)}
 .facts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .facts .f{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 13px;box-shadow:var(--shadow-sm)}
