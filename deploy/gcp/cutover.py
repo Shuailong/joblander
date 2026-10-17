@@ -20,6 +20,7 @@ import argparse
 import base64
 import hashlib
 import io
+import os
 import json
 import secrets
 import shlex
@@ -34,6 +35,10 @@ from pathlib import Path
 
 FLY_GW_APP = "joblander-gw"
 FLY_USERS_APP = "joblander-users"
+FLY_REGION = "sin"
+# 没有机器、只剩卷的用户（Fly 上被回收了闲置机器，状态 released）：临时开一台挂上他的卷来导出，导完就删。
+# 只跑 sleep，引擎不启动，卷上不会多写任何东西。镜像随便用一版用户镜像（只要里面有 python3）。
+EXPORT_IMAGE = os.environ.get("JL_EXPORT_IMAGE", "registry.fly.io/joblander-users:v29")
 DRY = False
 
 # 在 Fly 用户机器上跑（python3 -c，参数：卷根目录、freeze|nofreeze）。冻结引擎（SIGSTOP）期间打包，
@@ -193,7 +198,7 @@ def make_plan(d: Path) -> dict:
     users = []
     for email, status, machine_id, volume_id in db.execute(
             "SELECT email, status, machine_id, volume_id FROM users ORDER BY email"):
-        has = bool(machine_id and volume_id)
+        has = bool(volume_id) and status != "deleting"        # 有卷就有数据要搬（含机器被回收、只剩卷的人）
         users.append({"email": email, "status": status, "machine_id": machine_id, "volume_id": volume_id,
                       "tenant_id": (keep.get(email) or "t" + secrets.token_hex(10)) if has else None})
     # 上一版分配过、这一版没了的账户号（彩排之后删了账户 / 重置了）：导入作业会把 GCP 上的旧副本删掉
@@ -207,9 +212,40 @@ def make_plan(d: Path) -> dict:
     return plan
 
 
+def _temp_machine(tid: str, volume_id: str) -> str:
+    """给只剩卷的人临时开一台机器（只 sleep）；返回机器 id。"""
+    name = f"export-{tid}"
+    sh(["fly", "machine", "run", EXPORT_IMAGE, "infinity", "--entrypoint", "sleep", "-a", FLY_USERS_APP,
+        "-r", FLY_REGION, "-v", f"{volume_id}:/data", "--name", name, "--restart", "no",
+        "--autostart=false", "--detach"], timeout=300)
+    if DRY:
+        return "dry-run"
+    for _ in range(30):
+        ms = json.loads(sh(["fly", "machine", "list", "-a", FLY_USERS_APP, "--json"], timeout=120).stdout or b"[]")
+        m = next((m for m in ms if m.get("name") == name), None)
+        if m and m.get("state") == "started":
+            return m["id"]
+        time.sleep(4)
+    raise RuntimeError(f"临时导出机器 {name} 没起来")
+
+
 def export_one(d: Path, u: dict, keep_running: bool) -> dict:
     tid, mid = u["tenant_id"], u["machine_id"]
     t0 = time.time()
+    temp = None
+    if not mid:                                               # 机器被回收了：临时开一台挂他的卷
+        try:
+            mid = temp = _temp_machine(tid, u["volume_id"])
+        except Exception as e:                                # noqa: BLE001
+            return {"ok": False, "error": f"临时机器：{str(e)[:300]}"}
+    try:
+        return _export_from(d, u, tid, mid, keep_running and not temp, t0)
+    finally:
+        if temp and not DRY:
+            sh(["fly", "machine", "destroy", temp, "--force", "-a", FLY_USERS_APP], check=False, timeout=120)
+
+
+def _export_from(d: Path, u: dict, tid: str, mid: str, keep_running: bool, t0: float) -> dict:
     sh(["fly", "machine", "start", mid, "-a", FLY_USERS_APP], check=False, timeout=120)  # 已在跑也没关系
     last: Exception | None = None
     for attempt in range(6):                                  # 刚启动的机器要几秒才接得上 ssh

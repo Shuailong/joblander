@@ -127,3 +127,21 @@ def test_plan_keeps_tenant_ids_across_reruns(tmp_path):
     assert ids["n@x.com"] is None and ids["b@x.com"] and ids["b@x.com"] != ids["a@x.com"]
     from joblander.cloud.tokens import TENANT_RE
     assert all(TENANT_RE.match(i) for i in ids.values() if i)
+
+
+def test_plan_includes_users_whose_machine_was_reclaimed(tmp_path):
+    """Fly 上被回收了闲置机器的人只剩卷：也有数据要搬，不能当成「从没开通过」。"""
+    import importlib.util
+    import sqlite3
+    spec = importlib.util.spec_from_file_location("cutover_plan", "deploy/gcp/cutover.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    db = sqlite3.connect(tmp_path / "gw.sqlite")
+    db.execute("CREATE TABLE users (email TEXT, status TEXT, machine_id TEXT, volume_id TEXT)")
+    db.executemany("INSERT INTO users VALUES (?,?,?,?)", [
+        ("ready@x.com", "ready", "m1", "v1"), ("gone@x.com", "released", None, "v2"),
+        ("never@x.com", "new", None, None), ("bye@x.com", "deleting", None, "v3")])
+    db.commit()
+    plan = m.make_plan(tmp_path)
+    moved = {u["email"] for u in plan["users"] if u["tenant_id"]}
+    assert moved == {"ready@x.com", "gone@x.com"}
