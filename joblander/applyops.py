@@ -430,6 +430,8 @@ def reject_proposal(cfg, proposal_path: str | Path, reason: str = "") -> dict[st
     proposal["approved"] = False
     if reason:
         proposal["reject_reason"] = reason
+        from joblander.sourcing import note_reject
+        note_reject(cfg, reason)                    # 累计他的否决原因，之后打分时更懂他在意什么
     pf.write_text(json.dumps(proposal, ensure_ascii=False, indent=1), encoding="utf-8")
     EventLog(cfg.workspace_dir / "08-events" / "event-log.jsonl").append(
         "proposal.rejected", "human", {"file": pf.name, "reason": reason})

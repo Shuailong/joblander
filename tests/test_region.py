@@ -79,3 +79,34 @@ def test_home_country_header_saved_once_in_cloud(tmp_path, monkeypatch):
     html = c.get("/sourcing").text
     assert "MyCareersFuture" in html                          # 没填地点 + 在印度：MCF 显示为不适用
     assert "所以不搜" in html or "so it's skipped" in html
+
+
+def test_countries_outside_old_list_get_their_own_location(tmp_path):
+    from joblander.region import default_currency, default_location
+    c = _cfg(tmp_path, "RO")
+    assert default_location(c) == "Romania" and default_currency(c) == "USD"   # 以前退回到新加坡
+    assert default_currency(_cfg(tmp_path / "pt", "PT")) == "EUR"
+
+
+def test_linkedin_searches_first_two_locations(tmp_path, monkeypatch):
+    from joblander import sourcing
+    seen = []
+    monkeypatch.setattr(sourcing, "linkedin_search", lambda kw, loc, **k: seen.append(loc) or [])
+    sourcing.source_linkedin(_cfg(tmp_path, "IN", ["Bengaluru", "Hyderabad", "Pune"]), None)
+    assert seen == ["Bengaluru", "Hyderabad"]
+
+
+def test_reject_reasons_feed_scoring_prompt(tmp_path):
+    from joblander import sourcing
+    cfg = _cfg(tmp_path, "US", ["Austin"])
+    assert sourcing.reject_hint(cfg) == ""
+    for r in ("location", "location", "seniority", "batch: low-fit/noise"):
+        sourcing.note_reject(cfg, r)
+    assert sourcing.reject_hint(cfg) == "\n他最近否决的原因：地点不对 2 次、级别不对 1 次"
+    prompts = []
+
+    class L:
+        def generate(self, prompt, system=None, json_mode=False, effort=None):
+            prompts.append((prompt, system)); return '{"fit": 2, "why": "x"}'
+    sourcing.assess_fit(cfg, L(), {"company": "A", "position": "PM", "location": "Bucharest, Romania"})
+    assert "地点不对 2 次" in prompts[0][0] and "地点不符" in prompts[0][1]

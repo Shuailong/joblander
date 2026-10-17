@@ -266,7 +266,9 @@ def _loc_words(text: str) -> set[str]:
 def english_location(loc: str) -> str:
     """拿去搜 LinkedIn 的地点：中文/缩写换成英文，认不出就原样。"""
     t = (loc or "").strip()
-    return LOC_ALIASES.get(t.casefold(), LOC_ALIASES.get(t, t)).title() if t else t
+    if not t or (t.isascii() and len(t) > 3):     # 英文地名原样用（别名表里的新旧拼法只用于比对，不替他改）
+        return t
+    return LOC_ALIASES.get(t.casefold(), LOC_ALIASES.get(t, t)).title()
 
 
 def in_locations(job: dict[str, Any], locations: list[str]) -> bool:
