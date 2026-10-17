@@ -110,3 +110,48 @@ def test_tenants_cannot_see_each_other():
     with pytest.raises(OSError):
         (a / "secret.txt").rename(b / "stolen.txt")            # 跨账户移动直接拒绝
     assert a / "secret.txt" != b / "secret.txt"
+
+
+def test_listing_entries_spare_extra_stats_and_go_stale_on_write():
+    """glob / iterdir 顺带拿到的条目：之后 stat / read 不再多问存储；本对象改了就作废。"""
+    from joblander.storage.cloudpath import CloudPath
+    from joblander.storage.memfs import MemoryStore
+    store = MemoryStore()
+    store.create_tenant("t1")
+    fs = store.fs("t1")
+    root = CloudPath(fs)
+    (root / "d").mkdir()
+    for i in range(3):
+        (root / "d" / f"{i}.json").write_text("{}")
+    calls = []
+    orig = type(fs).stat
+    type(fs).stat = lambda self, k: calls.append(k) or orig(self, k)
+    try:
+        files = sorted(root.joinpath("d").glob("*.json"))
+        calls.clear()
+        for f in files:
+            f.stat(); f.read_text()
+        assert calls == []                                   # 全靠列目录时的条目
+        files[0].write_text('{"x": 1}')
+        assert files[0].stat().st_size == len('{"x": 1}')   # 写过之后重新问存储
+    finally:
+        type(fs).stat = orig
+
+
+def test_pending_cache_rereads_changed_files(tmp_path):
+    import json, os, time
+    from joblander.applyops import list_pending
+    from joblander.config import Config
+    cfg = Config(raw={"workspace_dir": str(tmp_path), "sentinel": {"rules": []}}, path=tmp_path / "c.yaml")
+    d = tmp_path / "12-intake"
+    d.mkdir()
+    f = d / "a.json"
+    f.write_text(json.dumps({"approved": None, "lead": {"company": "Old"}}))
+    assert list_pending(cfg)[0]["lead"]["company"] == "Old"
+    list_pending(cfg)[0]["lead"]["company"] = "mutated"       # 调用方改了也不污染缓存
+    assert list_pending(cfg)[0]["lead"]["company"] == "Old"
+    f.write_text(json.dumps({"approved": None, "lead": {"company": "Newer"}}))
+    os.utime(f, (time.time() + 5, time.time() + 5))
+    assert list_pending(cfg)[0]["lead"]["company"] == "Newer"
+    f.unlink()
+    assert list_pending(cfg) == []

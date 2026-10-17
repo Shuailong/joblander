@@ -55,25 +55,43 @@ def _append_projection(cfg, page: dict[str, Any]) -> None:
     proj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+# 解析过的提案：(账户, 路径) → (修改时间, 大小, 内容)。侧栏角标每页都要数一遍待入池，
+# 云端每读一个文件是一次数据库往返——文件没变就不再读（改了 mtime / 大小就自动重读）。
+_PENDING_CACHE: dict[tuple[str, str], tuple[int, int, dict[str, Any]]] = {}
+
+
 def list_pending(cfg) -> list[dict[str, Any]]:
+    import copy
+    from datetime import datetime
+
+    from joblander.tenancy import tenant_id
+    tid = tenant_id()
     out = []
+    seen: set[tuple[str, str]] = set()
     for d in ("11-shadow", "12-intake"):
         base = cfg.workspace_dir / d
         if not base.exists():
             continue
         for f in sorted(base.glob("*.json"), reverse=True):
             try:
-                data = json.loads(f.read_text(encoding="utf-8"))
+                st = f.stat()
+                key = (tid, str(f))
+                seen.add(key)
+                hit = _PENDING_CACHE.get(key)
+                if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+                    data = copy.deepcopy(hit[2])
+                else:
+                    data = json.loads(f.read_text(encoding="utf-8"))
+                    _PENDING_CACHE[key] = (st.st_mtime_ns, st.st_size, copy.deepcopy(data))
             except Exception:
                 continue
             if data.get("approved") is None:
                 data["_file"] = str(f)
                 data["_dir"] = d
-                from datetime import datetime, timedelta, timezone
-                data["_created"] = datetime.fromtimestamp(
-                    f.stat().st_mtime, SGT
-                ).strftime("%m-%d %H:%M")
+                data["_created"] = datetime.fromtimestamp(st.st_mtime, SGT).strftime("%m-%d %H:%M")
                 out.append(data)
+    for k in [k for k in _PENDING_CACHE if k[0] == tid and k not in seen]:   # 已归档 / 删掉的不留
+        _PENDING_CACHE.pop(k, None)
     return out
 
 

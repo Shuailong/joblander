@@ -89,11 +89,14 @@ def _split(s: str) -> tuple[tuple[str, ...], bool]:
 
 
 class CloudPath:
-    __slots__ = ("_fs", "_parts")
+    __slots__ = ("_fs", "_parts", "_known")
 
-    def __init__(self, fs: TenantFS, parts: tuple[str, ...] = ()):
+    def __init__(self, fs: TenantFS, parts: tuple[str, ...] = (), known: Entry | None = None):
         self._fs = fs
         self._parts = tuple(parts)
+        # 列目录（glob / iterdir）时顺带拿到的这一项：之后的 stat / exists / read 不必再问一次存储
+        # （多租户下每问一次是一个数据库往返；一页遍历上百个文件就是几秒）。本对象一有改动就作废。
+        self._known = known
 
     # ---------- 构造与纯路径运算 ----------
 
@@ -224,6 +227,8 @@ class CloudPath:
     # ---------- 查询 ----------
 
     def _entry(self) -> Entry | None:
+        if self._known is not None:
+            return self._known
         return self._fs.stat(self.key)
 
     def exists(self) -> bool:
@@ -261,7 +266,7 @@ class CloudPath:
             raise NotADirectoryError(20, "Not a directory", str(self))
         base = _norm(self._parts)
         for c in self._fs.children(self.key):
-            yield self._make(base + (c.key.rsplit("/", 1)[-1],))
+            yield CloudPath(self._fs, base + (c.key.rsplit("/", 1)[-1],), known=c)
 
     def glob(self, pattern: str) -> Iterator["CloudPath"]:
         """pathlib 语义：* 只匹配一段内的字符（不跨 /，默认不匹配以 . 开头的名字？pathlib 会匹配，
@@ -280,7 +285,7 @@ class CloudPath:
         out = []
         for rel, e in rel_entries:
             if _glob_match(segs, list(rel)):
-                out.append(self._make(base + rel))
+                out.append(CloudPath(self._fs, base + rel, known=e))
         if segs[-1] == "**":               # pathlib：以 ** 结尾只返回目录（含自身）
             out = [p for p in out if p.is_dir()] + [self]
         return iter(out)
@@ -316,6 +321,7 @@ class CloudPath:
             raise IsADirectoryError(21, "Is a directory", str(self))
 
     def write_bytes(self, data: bytes) -> int:
+        self._known = None
         self._check_writable()
         data = bytes(data)
         self._fs.write(self.key, data)
@@ -330,6 +336,8 @@ class CloudPath:
 
     def open(self, mode: str = "r", buffering: int = -1, encoding: str | None = None,
              errors: str | None = None, newline: str | None = None):
+        if any(k in mode for k in "wxa"):                 # 只读不作废列目录时拿到的条目
+            self._known = None
         if "+" in mode:
             raise ValueError(f"CloudPath 不支持读写混合模式：{mode}")
         binary = "b" in mode
@@ -353,6 +361,7 @@ class CloudPath:
     # ---------- 目录与移动 ----------
 
     def mkdir(self, mode: int = 0o777, parents: bool = False, exist_ok: bool = False) -> None:
+        self._known = None
         if not self._parts:
             if not exist_ok:
                 raise FileExistsError(17, "File exists", str(self))
@@ -372,6 +381,7 @@ class CloudPath:
         self._fs.mkdir(self.key)
 
     def touch(self, mode: int = 0o666, exist_ok: bool = True) -> None:
+        self._known = None
         e = self._entry()
         if e is not None:
             if not exist_ok:
@@ -382,6 +392,7 @@ class CloudPath:
         self.write_bytes(b"")
 
     def unlink(self, missing_ok: bool = False) -> None:
+        self._known = None
         e = self._entry()
         if e is None:
             if missing_ok:
@@ -392,6 +403,7 @@ class CloudPath:
         self._fs.delete(self.key)
 
     def rmdir(self) -> None:
+        self._known = None
         e = self._entry()
         if e is None:
             raise FileNotFoundError(2, "No such file or directory", str(self))
@@ -402,6 +414,7 @@ class CloudPath:
         self._fs.rmdir(self.key)
 
     def rename(self, target: Any) -> "CloudPath":
+        self._known = None
         # pathlib 把相对字符串目标解释为相对当前目录；账户空间里没有当前目录，按账户根解释
         dst = target if isinstance(target, CloudPath) else CloudPath(self._fs).joinpath(target)
         if dst._fs.tenant_id != self._fs.tenant_id:
