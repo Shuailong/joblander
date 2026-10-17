@@ -1384,3 +1384,35 @@ def test_feedback_screenshots_stored_and_admin_only(store):
     assert store.export("a@x.com")["feedback_images"][0]["mime"] == "image/png"
     store.delete_user("a@x.com")
     assert store.admin_snapshot(0)["feedback_images"] == []
+
+
+def test_admin_follows_admin_language(store):
+    """应用菜单的后台链接带 ?lang=：英文界面的管理员看到英文后台（记进 cookie），用户写的内容原样不翻。"""
+    import re
+    import time as _time
+    store.create("boss@x.com", 2.0)
+    store.create("ro@x.com", 2.0)
+    store.set_status("ro@x.com", "ready", machine_id="m_1")
+    store.charge("ro@x.com", "m-pro", 1234, 567, 0.42, feature="POST /api/resume/react", latency_ms=900)
+    store.charge("ro@x.com", "m-pro", 10, 5, 0.01, feature="job:nightly_sourcing")
+    store.charge("ro@x.com", "m-pro", 10, 5, 0.01)
+    store.record_ai_error("ro@x.com", "m-pro", 429, "rate_limit")
+    store.add_feedback("ro@x.com", "截图里这个按钮点不动", "/", "zh", "ua")
+    store.set_geo("ro@x.com", "1.2.3.4", {"country": "RO", "country_name": "罗马尼亚", "city": "Bucharest",
+                                         "region": "", "lat": 44.4, "lon": 26.1})
+    d = _time.strftime("%Y-%m-%d")
+    store.add_events("ro@x.com", [("GET /sourcing", d, _time.time()), ("reject:location", d, _time.time())])
+    store.record_blocked("w@x.com", "en")
+    store.invite("inv@x.com")
+    store.request_credit("ro@x.com", "在投三家公司，希望多给点额度")
+    store.grant("ro@x.com", 1.0, "admin")
+    boss = _client(store, _fly([]), _upstream([]), "boss@x.com")
+    zh = boss.get("/_gw/admin").text
+    assert "用户增长" in zh and "罗马尼亚" in zh
+    en = boss.get("/_gw/admin?lang=en&m=已邀请 3 人").text
+    assert 'lang="en"' in en and "User growth" in en and "Romania" in en and "Invited 3" in en
+    assert "截图里这个按钮点不动" in en and "希望多给点额度" in en                                          # 用户写的反馈不翻
+    left = re.sub(r'<td class="fb">.*?</td>', "", en, flags=re.S)
+    assert not re.findall(r"[㐀-鿿]+", left), sorted(set(re.findall(r"[^<>\"'\n]*[㐀-鿿][^<>\"'\n]*", left)))
+    assert "User growth" in boss.get("/_gw/admin").text                         # 记住了：下次不带参数也是英文
+    assert "用户增长" in boss.get("/_gw/admin?lang=zh").text

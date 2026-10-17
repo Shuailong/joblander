@@ -769,12 +769,17 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                                 status_code=303)
 
     @app.get("/_gw/admin")
-    async def admin_page(request: Request, m: str = ""):
-        if not admin_of(request):
+    async def admin_page(request: Request, m: str = "", lang_q: str = Query("", alias="lang")):
+        email = admin_of(request)
+        if not email:
             return Response(status_code=404)
         from gw import admin
+        # 后台语言：应用菜单的链接带 ?lang=（管理员在设置里选的界面语言），记进 cookie；没有就用账户记下的
+        lg = lang_q if lang_q in ("zh", "en") else request.cookies.get("jl_admin_lang")
+        if lg not in ("zh", "en"):
+            lg = store.mail_lang(email) or "zh"
         snap = store.admin_snapshot(time.time() - admin.DAYS * 86400)
-        return admin.render(snap, low_usd=settings.low_balance_usd, tz_name=settings.timezone,
+        resp = admin.render(snap, low_usd=settings.low_balance_usd, tz_name=settings.timezone,
                             asleep=sleeper.asleep if settings.idle_minutes else None,
                             privacy_version=pages.PRIVACY_VERSION, flash=m[:200],
                             params={k: v for k, v in request.query_params.items() if k in RET_KEYS},
@@ -782,7 +787,10 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                                   if mail_on() else None),
                             budget=(store.spent_since(datetime.now(ZoneInfo(settings.timezone)).replace(
                                 day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()),
-                                settings.monthly_budget_usd))
+                                settings.monthly_budget_usd), lang=lg)
+        if lang_q in ("zh", "en"):
+            resp.set_cookie("jl_admin_lang", lang_q, max_age=365 * 86400, samesite="lax", httponly=True, secure=True)
+        return resp
 
     async def admin_form(request: Request) -> tuple[str, dict] | None:
         email = admin_of(request)

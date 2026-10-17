@@ -78,7 +78,7 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
   {% else %}<a role="menuitem" class="m-only" href="https://github.com/Shuailong/joblander/issues" target="_blank">{{ icon("message", 16) }}{{ _('反馈') }}</a>{% endif %}
   {% if cloud %}<a role="menuitem" href="/_gw/privacy" target="_blank">{{ icon("shield", 16) }}{{ _('隐私说明') }}</a>
   <a role="menuitem" href="/_gw/news" target="_blank" id="menu-news">{{ icon("book", 16) }}{{ _('更新日志') }}<span class="newtag" id="menu-newtag" hidden>{{ _('新') }}</span></a>
-  <a role="menuitem" href="/_gw/admin" id="acct-admin" hidden>{{ icon("gauge", 16) }}{{ _('管理后台') }}</a>{% endif %}
+  <a role="menuitem" href="/_gw/admin?lang={{ lang }}" id="acct-admin" hidden>{{ icon("gauge", 16) }}{{ _('管理后台') }}</a>{% endif %}
   <div class="mrow m-only"><span>{{ _('外观') }}</span>
     <div class="theme-sw" role="group" aria-label="{{ _('主题') }}">
       <button type="button" data-t="light" aria-label="{{ _('浅色') }}">{{ icon("sun", 15) }}</button>

@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from fastapi.responses import HTMLResponse
 
 from gw import pages
+from gw import admin_en
 from gw.geo import mask_ip
 
 DAYS = 30
@@ -372,8 +373,11 @@ box.querySelector('.zre').onclick=()=>svg.transition().call(z.transform,d3.zoomI
 
 def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, flash: str = "",
            asleep: set[str] | None = None, params: dict | None = None, mail: dict | None = None,
-           now: float | None = None, budget: tuple[float, float] | None = None) -> HTMLResponse:
+           now: float | None = None, budget: tuple[float, float] | None = None, lang: str = "zh") -> HTMLResponse:
     now = now or time.time()
+    if lang == "en":                                   # 国家名按英文（离线库记的是中文名）；其余文案出页前整页翻
+        snap = {**snap, "geo": [{**g, "country_name": admin_en.country(g["country"], g["country_name"])}
+                                for g in snap.get("geo", [])]}
     tz = ZoneInfo(tz_name)
     users, usage = snap["users"], snap["usage"]
     day = 86400
@@ -848,4 +852,6 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>{MAP_JS}</script>"""
+    if lang == "en":
+        return pages._doc("Admin · joblander", admin_en.translate(body), extra_css=CSS, lang="en")
     return pages._doc("后台 · joblander", body, extra_css=CSS)
