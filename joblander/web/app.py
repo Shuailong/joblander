@@ -929,7 +929,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"report": out.name}
 
         tid = start_task("comp", "薪酬调研（W4）", run)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.get("/playbook", response_class=HTMLResponse)
     def playbook_page(request: Request):
@@ -1460,7 +1460,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"v": out["version"]["v"], "sentinel": out["sentinel"]}
         tid = start_task("resume_react", _t("定制简历 · {co}", co=co), run_customise)
         return {"ok": True, "chat": chat, "task": tid,
-                "label": f"定制简历 · {co}"}
+                "label": TASKS[tid]["label"]}           # 已按界面语言翻好的那一份（托盘与提示条一致）
 
     @app.post("/api/resume/reset")
     def api_resume_reset(page_id: str = Form(...)):
@@ -1498,7 +1498,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"interview": v.get("interview"),
                     "needs_user": len((out.get("coach") or {}).get("needs_user") or [])}
         tid = start_task("resume_eval", _t("招聘方评估 · {co}", co=co), run_eval)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/md/preview")
     def api_md_preview(text: str = Form("")):
@@ -1817,7 +1817,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                     "rounds": 1 + len(d.get("trail", [])),
                     "facts": len(d.get("facts", [])), "seeds": fed}
         tid = start_task("research", _t("尽调 · {co}", co=co), run_deep)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/company/referral")
     def api_company_referral(page_id: str = Form(...)):
@@ -1842,7 +1842,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"matches": len(ref.get("matches") or [])}
 
         tid = start_task("referral", _t("内推匹配 · {co}", co=co), run)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/coordinator/slots")
     def api_coordinator_slots(page_id: str = Form(...), text: str = Form(...)):
@@ -1872,7 +1872,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"company": co, "best": (out["best"] or {}).get("start")}
 
         tid = start_task("slots", _t("排期参谋 · {co}", co=co), run)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/company/assess")
     def api_company_assess(page_id: str = Form(...)):

@@ -91,3 +91,16 @@ def test_reject_reason_is_kept_and_reported_as_fixed_category(tmp_path, monkeypa
     assert seen["reason"] == "batch: low-fit/noise"
     html = c.get("/sourcing").text
     assert "rejectAsk(" in html and "为什么否决" in html
+
+
+def test_task_label_returned_in_ui_language(tmp_path, monkeypatch):
+    """后台任务的提示条用接口返回的 label：英文界面下必须是英文（曾经写死中文）。"""
+    from tests.test_cloud_ui import _client
+    monkeypatch.setenv("JOBLANDER_TASKS_SYNC", "1")
+    monkeypatch.setattr("joblander.compensation.build_comp_report",
+                        lambda *a, **k: __import__("pathlib").Path("r.md"))   # 不碰网络与模型
+    c = _client(tmp_path, monkeypatch, cloud=False)
+    from joblander.web import app as A
+    A.load_config().raw["ui_lang"] = "en"
+    out = c.post("/api/comp/research", data={"keywords": "PM"}).json()
+    assert out["task"] and out["label"] and not any("一" <= ch <= "鿿" for ch in out["label"])
