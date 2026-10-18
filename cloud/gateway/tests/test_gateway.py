@@ -994,17 +994,19 @@ def test_mail_queue_respects_daily_limit_and_survives_restart(store, monkeypatch
     store.consent("boss@x.com", PRIVACY_VERSION)
     c.cookies.set("jl_session", make_session("s", "boss@x.com"))
     r = c.post("/_gw/admin/requests", data={"act": "approve", "usd": "3", "sel": ids}, follow_redirects=True)
-    assert "已批 2 条" in r.text and store.get("c@x.com").credit_usd == 5.0       # 额度照发，信排队
-    _wait(lambda: len(mails) == 2)
+    assert "已批 2 条" in r.text and store.get("c@x.com").credit_usd == 5.0
+    _wait(lambda: len(mails) == 3)                       # 额度批准是交易类：超出上限也照发（留了几个名额）
+    # 批量信（邀请）受上限约束：顺延
+    c.post("/_gw/admin/invite", data={"email": "new@x.com"})
     import time
     time.sleep(0.2)
-    assert len(mails) == 2 and store.mail_stats(0)["pending"] == 1
-    assert "24 小时已发 2/2（已满，顺延）" in c.get("/_gw/admin").text
+    assert len(mails) == 3 and store.mail_stats(0)["pending"] == 1
+    assert "24 小时已发 3/2（已满，顺延）" in c.get("/_gw/admin").text
     # 过了 24 小时腾出名额：接着发
     store.db.execute("UPDATE mail_queue SET sent_at = sent_at - 2 * 86400")
-    c.post("/_gw/admin/invite", data={"email": "new@x.com"})                       # 入队会叫醒它
-    _wait(lambda: len(mails) == 4)                                                 # 顺延的那封 + 新邀请，又到上限
-    assert [m["to"][0] for m in mails[2:]] == ["c@x.com", "new@x.com"]
+    c.post("/_gw/admin/invite", data={"email": "new2@x.com"})                      # 入队会叫醒它
+    _wait(lambda: len(mails) == 5)
+    assert [m["to"][0] for m in mails[3:]] == ["new@x.com", "new2@x.com"]
     c.__exit__(None, None, None)
 
 
@@ -1630,3 +1632,29 @@ def test_cli_mail_pay_offer_dry_run_then_send(store, monkeypatch, capsys):
     for lg, word in (("zh", "付费续用"), ("en", "top up")):
         subj, body = render_user("pay_offer", lg, email="low@x.com", balance="0.20", price="$9", credit="9")
         assert word in subj and "$9" in body and "$0.20" in body and "/settings#account" in body
+
+
+def test_transactional_mail_jumps_the_queue(store):
+    """付款开通这类交易邮件排在批量信（登录提醒等）前面发。"""
+    for i in range(3):
+        store.enqueue_mail(f"r{i}@x.com", "invite_reminder", "en")
+    store.enqueue_mail("payer@x.com", "paid", "en", {"amount": "9", "balance": "9.00"})
+    assert store.next_mail()["kind"] == "paid"
+    store.mail_done(store.next_mail()["id"])
+    assert store.next_mail()["to_email"] == "r0@x.com"
+
+
+def test_account_page_lists_credit_history_without_internal_reasons(store):
+    """用户自己的「用量明细」页列出额度记录：按类别显示（付费续用 / 注册赠送 / 申请批准 / 赠送），不露管理员邮箱。"""
+    store.create("a@x.com", 2.0)                                       # 注册赠送
+    store.grant("a@x.com", 3.0, "后台手工发放（boss@x.com）")
+    rid = store.request_credit("a@x.com", "在投三家公司，希望多给点额度")
+    store.decide_request(rid, True, 5.0, f"额度申请 #{rid} 批准（boss@x.com）")
+    store.record_payment("a@x.com", 9.0, "Stripe · $9")
+    c = _client(store, _fly([]), _upstream([]), "a@x.com")
+    zh = c.get("/_gw/account").text
+    assert all(w in zh for w in ("额度记录", "付费续用", "+$9.00", "注册赠送", "额度申请批准", "赠送"))
+    assert "boss@x.com" not in zh and zh.index("付费续用") < zh.index("注册赠送")    # 新的在前
+    c.cookies.set("jl_lang", "en")
+    en = c.get("/_gw/account").text
+    assert "Credit history" in en and "Paid top-up" in en and "boss@x.com" not in en

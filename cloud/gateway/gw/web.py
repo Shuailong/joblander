@@ -26,8 +26,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from gw import pages
 from gw.flyapi import Fly
-from gw.store import MAINTENANCE_KEY, Store, User
+from gw.store import MAINTENANCE_KEY, PRIORITY_MAIL, Store, User
 
+MAIL_PRIORITY_EXTRA = 5          # 交易类邮件可超出每日上限几封（Resend 免费档每天 100，上限 90，留给汇总与告警）
 SESSION_COOKIE = "jl_session"
 SESSION_TTL = 30 * 86400
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -279,7 +280,9 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                 store.prune_mail(now - 7 * 86400)
                 last_prune = now
             m = store.next_mail() if now >= mail_hold["until"] else None
-            if m is None or store.mail_stats(now - 86400)["sent"] >= settings.mail_daily_limit:
+            # 交易类（付款开通等）可以多用几个名额：批量信把当天额度用满时，付了钱的人也不用等到明天
+            cap = settings.mail_daily_limit + (MAIL_PRIORITY_EXTRA if m and m["kind"] in PRIORITY_MAIL else 0)
+            if m is None or store.mail_stats(now - 86400)["sent"] >= cap:
                 await mail_nap(settings.mail_idle_s if m is None else 60)
                 continue
             try:
@@ -781,7 +784,9 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             d[1] += u["cost_usd"]
         return pages.usage_page(email=user.email, balance=max(user.balance_usd, 0), credit=user.credit_usd,
                                 spent=user.spent_usd, days=[(k, n, c) for k, (n, c) in days.items()],
-                                lang=lang(request))
+                                lang=lang(request),
+                                grants=[(datetime.fromtimestamp(g["at"], tz).strftime("%Y-%m-%d"), g["reason"],
+                                         g["amount_usd"]) for g in store.grants_of(user.email)])
 
     # ---------- 管理后台（只给管理员；别人一律 404，不暴露它存在） ----------
 

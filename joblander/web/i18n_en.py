@@ -66,6 +66,7 @@ EN: dict[str, str] = {
  '用户、用量、邀请与反馈——只有管理员看得到这一行。': 'Users, usage, invites and feedback — only admins see this row.',
  '账户': 'Account',
  '用量明细': 'Usage',
+ '用量与额度记录': 'Usage & credit history',
  '剩余 ${b}，共 ${c}': '${b} left of ${c}',
  '账户与额度': 'Account & credit',
  '用 Google 登录': 'Signed in with Google',

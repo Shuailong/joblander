@@ -92,6 +92,9 @@ CREATE TABLE IF NOT EXISTS payments (              -- 管理员确认收到款�
 );
 """
 
+# 交易类邮件：用户刚做了某件事、在等这封信（付了钱、申请批了、空间好了）——插队，且每日上限给它们留几个名额
+PRIORITY_MAIL = ("paid", "credit_granted", "space_ready")
+
 MAINTENANCE_KEY = "maintenance"     # kv：维护模式（切流时打开）；值是 {"since": 时间, "note": 说明}
 
 
@@ -316,6 +319,11 @@ class Store:
         with self.lock:
             self._grant(email, amount, reason)
 
+    def grants_of(self, email: str) -> list[dict]:
+        """此人的额度流水（新的在前）：用户自己的「用量明细」页列出来。"""
+        return [dict(r) for r in self.db.execute("SELECT amount_usd, reason, at FROM grants WHERE email=? ORDER BY id DESC",
+                                                 (email.lower(),))]
+
     # ---------- 付费（验证阶段：Stripe 付款链接 + 管理员手动开通） ----------
 
     def note_pay_click(self, email: str) -> None:
@@ -453,8 +461,11 @@ class Store:
                                (to.lower(), kind, lang, json.dumps(ctx or {}), time.time())).lastrowid
 
     def next_mail(self) -> dict | None:
+        """下一封要发的：交易类（付款开通、额度批准、空间可用）插到批量信（邀请、提醒、付费推荐）前面。"""
         import json
-        r = self.db.execute("SELECT * FROM mail_queue WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
+        kinds = ",".join(f"'{k}'" for k in PRIORITY_MAIL)
+        r = self.db.execute("SELECT * FROM mail_queue WHERE status='pending' "
+                            f"ORDER BY CASE WHEN kind IN ({kinds}) THEN 0 ELSE 1 END, id LIMIT 1").fetchone()
         return {**dict(r), "ctx": json.loads(r["ctx"])} if r else None
 
     def mail_done(self, mid: int) -> None:

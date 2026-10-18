@@ -474,19 +474,38 @@ td.r{text-align:right;font-variant-numeric:tabular-nums} td.m{color:var(--ink-3)
 USAGE_TEXT = {
  "zh": dict(title="用量明细", back="返回设置", sub="AI 生成（评分、定制简历、brief……）按实际用量扣。",
             bal="剩余", credit="累计获得", spent="已用", day="最近 30 天", calls="次数", cost="花费", empty="最近 30 天还没有用量",
-            export="导出账户记录（JSON）", privacy="隐私说明", call_unit="次"),
+            export="导出账户记录（JSON）", privacy="隐私说明", call_unit="次",
+            grants="额度记录", g_empty="还没有额度记录",
+            g_paid="付费续用", g_trial="注册赠送（免费试用）", g_request="额度申请批准", g_gift="赠送"),
  "en": dict(title="Usage", back="Back to settings", sub="AI generation (scoring, tailored resumes, briefs…) is charged by actual use.",
             bal="Remaining", credit="Granted", spent="Used", day="Last 30 days", calls="Calls", cost="Cost", empty="No usage in the last 30 days",
-            export="Export account records (JSON)", privacy="Privacy", call_unit=""),
+            export="Export account records (JSON)", privacy="Privacy", call_unit="",
+            grants="Credit history", g_empty="No credit records yet",
+            g_paid="Paid top-up", g_trial="Sign-up bonus (free trial)", g_request="Credit request approved", g_gift="Gift"),
 }
 
 
+def grant_kind(reason: str) -> str:
+    """额度流水的原因归成几类给用户看（原文里可能有管理员邮箱等内部信息，不直接显示）。"""
+    if reason == "paid":
+        return "g_paid"
+    if reason.startswith("免费试用"):
+        return "g_trial"
+    if reason.startswith("额度申请"):
+        return "g_request"
+    return "g_gift"
+
+
 def usage_page(*, email: str, balance: float, credit: float, spent: float,
-               days: list[tuple[str, int, float]], lang: str = "zh") -> HTMLResponse:
+               days: list[tuple[str, int, float]], lang: str = "zh",
+               grants: list[tuple[str, str, float]] | None = None) -> HTMLResponse:
+    """grants：[(日期, 原因原文, 金额)]，新的在前。"""
     t = USAGE_TEXT["en" if lang == "en" else "zh"]
     pct = 0 if credit <= 0 else max(0, min(100, round(balance / credit * 100)))
     rows = "".join(f'<tr><td>{d}</td><td class="r m">{n}{t["call_unit"]}</td><td class="r">${c:.2f}</td></tr>'
                    for d, n, c in days)
+    grows = "".join(f'<tr><td>{d}</td><td class="m">{t[grant_kind(r)]}</td><td class="r">+${a:.2f}</td></tr>'
+                    for d, r, a in grants or [])
     body = f"""<div class="wrap">
 <div class="top"><a href="/"><img src="{LOGO}" alt="joblander"></a>
   <a class="back" href="/settings#account">← {t['back']}</a></div>
@@ -497,6 +516,8 @@ def usage_page(*, email: str, balance: float, credit: float, spent: float,
 <div class="meter" title="{pct}%"><i style="width:{pct}%"></i></div>
 <h2>{t['day']}</h2>
 <div class="card">{f'<table>{rows}</table>' if rows else f'<div class="empty">{t["empty"]}</div>'}</div>
+<h2 id="credit">{t['grants']}</h2>
+<div class="card">{f'<table>{grows}</table>' if grows else f'<div class="empty">{t["g_empty"]}</div>'}</div>
 <div class="links"><a href="/_gw/export">{t['export']}</a><a href="/_gw/privacy">{t['privacy']}</a></div>
 </div>"""
     return _doc(f"{t['title']} · joblander", body, extra_css=USAGE_CSS, lang=lang)
