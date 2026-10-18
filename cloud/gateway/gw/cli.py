@@ -14,6 +14,7 @@
   reclaim [--dry-run] [--idle N] [--ghost N]
                                （仅 Fly 形态）回收闲置机器（只删机器、留卷，回来时按原卷重新开通）；默认按 RECLAIM_IDLE_DAYS / RECLAIM_GHOST_DAYS
   mail-ready <email>...        给开通失败（如撞上机器上限）的人发「现在可以用了」，并把状态改回可重试
+  mail-pay-offer [--send]      给余额低于提醒线的人发「额度快用完，可以付费续用」（默认只列名单；跳过管理员、已付费、已收过的）
 """
 
 from __future__ import annotations
@@ -110,6 +111,8 @@ def main(argv: list[str]) -> None:
         asyncio.run(_reset(store, args[0]))
     elif cmd == "reclaim":
         asyncio.run(_reclaim(store, args))
+    elif cmd == "mail-pay-offer":
+        _mail_pay_offer(store, send="--send" in args)
     elif cmd == "mail-ready":
         for e in args:
             u = store.get(e)
@@ -121,6 +124,26 @@ def main(argv: list[str]) -> None:
             print(f"{e}: 已排进发信队列")
     else:
         print(__doc__)
+
+
+def _mail_pay_offer(store: Store, send: bool) -> None:
+    """余额低于提醒线的人：发一封「额度快用完，可以付费续用」。默认只列名单（演练），--send 才排进发信队列。
+    跳过管理员、已经付过费的、已经收过这封信的；付费入口没配（PAY_*）就不发。"""
+    low = float(os.environ.get("LOW_BALANCE_USD", "0.5"))
+    price, credit = os.environ.get("PAY_PRICE", ""), os.environ.get("PAY_CREDIT_USD", "")
+    if not (os.environ.get("PAY_URL") and price and credit):
+        raise SystemExit("付费入口没配（PAY_URL / PAY_PRICE / PAY_CREDIT_USD），不发")
+    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+    paid = {r[0] for r in store.db.execute("SELECT DISTINCT email FROM payments")}
+    sent = {r[0] for r in store.db.execute("SELECT DISTINCT to_email FROM mail_queue WHERE kind='pay_offer'")}
+    todo = [u for u in store.all() if u.balance_usd < low and u.email not in admins | paid | sent]
+    for u in todo:
+        lg = store.mail_lang(u.email)
+        print(f"{u.email:36} 余额 ${u.balance_usd:6.2f}  [{lg or '中英'}]")
+        if send:
+            store.enqueue_mail(u.email, "pay_offer", lg, {"balance": f"{max(u.balance_usd, 0):.2f}",
+                                                          "price": price, "credit": f"{float(credit):g}"})
+    print(f"共 {len(todo)} 人" + ("，已排进发信队列" if send else "（演练：没发；加 --send 才发）"))
 
 
 def _mail_invited(langs: dict[str, str | None], store: Store) -> None:

@@ -1601,3 +1601,32 @@ def test_paid_mail_renders_both_languages():
     for lg, word in (("zh", "付款已收到"), ("en", "Payment received")):
         subject, body = render_user("paid", lg, email="a@x.com", amount="10", balance="10.00")
         assert word in subject and "$10" in body and "a@x.com" in body
+
+
+def test_cli_mail_pay_offer_dry_run_then_send(store, monkeypatch, capsys):
+    """余额低的人发「可以付费续用」：默认只列名单；跳过管理员、已付费、已收过的；没配付费入口不发。"""
+    from gw import cli
+    from gw.notify import render_user
+    monkeypatch.setenv("GW_DB", store.db.execute("PRAGMA database_list").fetchone()[2])
+    for e in ("low@x.com", "boss@x.com", "paid@x.com", "rich@x.com"):
+        store.create(e, 2.0)
+    for e in ("low@x.com", "boss@x.com", "paid@x.com"):
+        store.charge(e, "m-pro", 0, 0, 1.8)
+    store.record_payment("paid@x.com", 0.1, "test")                  # 付过费（余额仍低）
+    monkeypatch.setenv("ADMIN_EMAILS", "boss@x.com")
+    with pytest.raises(SystemExit):
+        cli.main(["mail-pay-offer"])                                 # 付费入口没配
+    monkeypatch.setenv("PAY_URL", "https://buy.stripe.com/x")
+    monkeypatch.setenv("PAY_PRICE", "$9")
+    monkeypatch.setenv("PAY_CREDIT_USD", "9")
+    cli.main(["mail-pay-offer"])
+    out = capsys.readouterr().out
+    assert "low@x.com" in out and "boss@x.com" not in out and "paid@x.com" not in out and "rich@x.com" not in out
+    assert not store.mail_pending("low@x.com", "pay_offer")         # 演练不发
+    cli.main(["mail-pay-offer", "--send"])
+    assert store.mail_pending("low@x.com", "pay_offer")
+    cli.main(["mail-pay-offer", "--send"])                          # 不重复发
+    assert store.db.execute("SELECT COUNT(*) FROM mail_queue WHERE kind='pay_offer'").fetchone()[0] == 1
+    for lg, word in (("zh", "付费续用"), ("en", "top up")):
+        subj, body = render_user("pay_offer", lg, email="low@x.com", balance="0.20", price="$9", credit="9")
+        assert word in subj and "$9" in body and "$0.20" in body and "/settings#account" in body

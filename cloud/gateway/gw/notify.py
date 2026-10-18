@@ -154,6 +154,25 @@ _USER = {
                "<p>Thanks for the feedback — use Feedback in the app or reply to this email any time.</p>"
                "<p><a href='{url}'>Open joblander</a></p>"),
     },
+    "pay_offer": {
+        "zh": ("你的 AI 额度快用完了：现在可以付费续用",
+               "<p>你好，</p><p>你在 Joblander 的 AI 额度只剩 <b>${balance}</b>。用完后，夜间搜岗、评分、公司尽调、"
+               "定制简历等 AI 功能会暂停（已有的数据都在）。</p>"
+               "<p>想接着用的话，现在可以在应用里付费续用：<b>{price} 一次，加 ${credit} AI 额度</b>，付款后一般 12 小时内开通。</p>"
+               "<p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
+               "border-radius:8px;text-decoration:none'>去「设置 › 账户」续用</a></p>"
+               "<p>Joblander 是我一个人在做的产品，你的付费是它能继续做下去的理由。暂时不想付费也没关系，"
+               "同一个地方可以申请免费额度；哪里不好用，直接回复这封邮件告诉我。</p>"),
+        "en": ("Your AI credit is almost used up — you can now top up",
+               "<p>Hi,</p><p>You have <b>${balance}</b> of AI credit left on Joblander. Once it runs out, AI features — nightly "
+               "lead search, scoring, company research, tailored resumes — pause (your data stays put).</p>"
+               "<p>If you'd like to keep going, you can now top up in the app: <b>{price} one-off for ${credit} of AI credit</b>, "
+               "usually activated within 12 hours of payment.</p>"
+               "<p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
+               "border-radius:8px;text-decoration:none'>Top up in Settings › Account</a></p>"
+               "<p>Joblander is built by one person, and paying users are what keep it going. If you'd rather not pay yet, "
+               "you can still request free credit in the same place — and if anything isn't working, just reply to this email.</p>"),
+    },
     "paid": {
         "zh": ("付款已收到，额度已开通",
                "<p>你好，</p><p>谢谢你的支持！付款已收到，已给 <b>{email}</b> 加上 <b>${amount}</b> AI 额度，"
