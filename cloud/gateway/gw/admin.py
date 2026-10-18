@@ -142,6 +142,24 @@ CSS = """
 .share{display:inline-block;width:70px;height:7px;border-radius:4px;background:var(--surface-2);vertical-align:1px;margin-left:6px;overflow:hidden}
 .share i{display:block;height:100%;background:var(--accent);opacity:.75}
 .foot{color:var(--ink-3);font-size:12px}
+.secnav{position:sticky;top:0;z-index:6;display:flex;gap:6px;padding:10px 0;margin:-6px 0 14px;background:var(--bg);
+  border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.secnav a{padding:5px 12px;border-radius:999px;font-size:13px;color:var(--ink-2);text-decoration:none;white-space:nowrap;
+  border:1px solid var(--line);background:var(--surface)}
+.secnav a:hover{border-color:var(--line-strong);color:var(--ink)}
+.secnav a b{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:999px;background:var(--red);
+  color:#fff;font-size:11px;line-height:17px;text-align:center}
+.adm section{scroll-margin-top:60px}.adm .card[id]{scroll-margin-top:60px}
+.sec{font-size:16px;font-weight:650;margin:30px 0 12px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sec small{color:var(--ink-3);font-weight:450;font-size:12.5px}
+.kgrp{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:start;margin-bottom:10px}
+.kgrp .kpis{margin-bottom:0;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px}
+.kgrp .kpi{padding:10px 14px;border-radius:12px}.kgrp .kpi b{font-size:20px;white-space:nowrap}
+.kgrp .kpi span{display:block;line-height:1.35}
+.klab{color:var(--ink-3);font-size:12.5px;padding-top:12px}
+a.kpi{color:inherit;text-decoration:none;transition:border-color .15s}a.kpi:hover{border-color:var(--line-strong)}
+.grid2{margin-bottom:18px}
+@media (max-width:820px){.kgrp{grid-template-columns:1fr;gap:6px}.klab{padding-top:0}}
 .adm td.bad{color:var(--red);font-weight:600}.adm tr.tot td{border-top:1px solid var(--line);font-weight:600}
 .foot a{color:inherit}
 @media (max-width:820px){.geo2{grid-template-columns:1fr}.srch input{width:150px}}
@@ -420,26 +438,38 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
                             ("OpenAI 实际 · 本月", lambda d: d[:7] == utc_day(now)[:7])):
             a = sum(v for d, v in actual.items() if keep(d))
             o = sum(v for d, v in ours_day.items() if keep(d))
-            actual_kpis.append((f"${a:.2f}", label + (f"（记账的 {a / o * 100:.0f}%）" if o >= 0.01 else ""), ""))
-    kpis = [
-        (len(users), "用户", ""),
-        (len(active7), "7 天活跃", ""),
-        (f"${cost(today0):.2f}", "今天花费", ""),
-        (f"${cost(now - 7 * day):.2f}", "7 天花费", ""),
-        (f"${total_spent:.2f}", "累计花费", ""),
-        *([(f"${budget[0]:.2f} / ${budget[1]:g}", f"本月花费 / 预算（{budget[0] / budget[1] * 100:.0f}%）",
-            "warn" if budget[0] >= .7 * budget[1] else "") if budget[1] > 0 else
-           (f"${budget[0]:.2f}", "本月花费（未设预算上限）", "warn")] if budget else []),
-        *actual_kpis,
-        (len(errs24), "24 小时 AI 失败", "warn" if errs24 else ""),
-        *([(f'{sum(1 for u in users if u["status"] == "ready" and u["email"] not in asleep)}'
-            f' / {sum(1 for u in users if u["status"] == "ready")}', "机器在线（其余休眠）", "")]
-          if asleep is not None else []),
-        (len(pending_reqs), "额度申请待批", "warn" if pending_reqs else ""),
-        (len(snap["waitlist"]), "被拦待处理", "warn" if snap["waitlist"] else ""),
-        (len(lows), f"余额 < ${low_usd:g}", "warn" if lows else ""),
+            actual_kpis.append((f"${a:.2f}", label + (f"（记账的 {a / o * 100:.0f}%）" if o >= 0.01 else ""),
+                                "", "#recon"))
+    # 顶部数字按三组摆：要处理的 / 用户 / 花费；每个数点了跳到对应的卡片
+    todo_kpis = [
+        (len(pending_reqs), "额度申请待批", "warn" if pending_reqs else "", "#requests"),
+        (len(snap["waitlist"]), "被拦待处理", "warn" if snap["waitlist"] else "", "#waitlist"),
+        (len(errs24), "24 小时 AI 失败", "warn" if errs24 else "", "#errors"),
+        (len(lows), f"余额 < ${low_usd:g}", "warn" if lows else "", "#users"),
     ]
-    kpi_html = "".join(f'<div class="kpi {c}"><b>{v}</b><span>{label}</span></div>' for v, label, c in kpis)
+    user_kpis = [
+        (len(users), "用户", "", "#users"),
+        (len(active7), "7 天活跃", "", "#growth"),
+        *([(f'{sum(1 for u in users if u["status"] == "ready" and u["email"] not in asleep)}'
+            f' / {sum(1 for u in users if u["status"] == "ready")}', "机器在线（其余休眠）", "", "#users")]
+          if asleep is not None else []),
+    ]
+    cost_kpis = [
+        (f"${cost(today0):.2f}", "今天花费", "", "#cost"),
+        (f"${cost(now - 7 * day):.2f}", "7 天花费", "", "#cost"),
+        *([(f"${budget[0]:.2f} / ${budget[1]:g}", f"本月花费 / 预算（{budget[0] / budget[1] * 100:.0f}%）",
+            "warn" if budget[0] >= .7 * budget[1] else "", "#cost") if budget[1] > 0 else
+           (f"${budget[0]:.2f}", "本月花费（未设预算上限）", "warn", "#cost")] if budget else []),
+        *actual_kpis,
+        (f"${total_spent:.2f}", "累计花费", "", "#cost"),
+    ]
+
+    def kpi_row(title: str, items: list) -> str:
+        return (f'<div class="kgrp"><span class="klab">{title}</span><div class="kpis">' + "".join(
+            f'<a class="kpi {c}" href="{h}"><b>{v}</b><span>{label}</span></a>' for v, label, c, h in items)
+            + '</div></div>')
+    kpi_html = kpi_row("待处理", todo_kpis) + kpi_row("用户", user_kpis) + kpi_row("花费", cost_kpis)
+    n_todo = len(pending_reqs) + len(snap["waitlist"])
 
     days = [datetime.fromtimestamp(now - i * day, tz).strftime("%Y-%m-%d") for i in range(DAYS - 1, -1, -1)]
     axis = lambda mid: (f'<div class="axis"><span>{days[0][5:]}</span><span>{mid}</span>'   # noqa: E731
@@ -842,31 +872,55 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 <span class="when">{_t(now, tz, "%Y-%m-%d %H:%M")} {_e(tz_name)}</span>
 <button class="tbtn" onclick="jlTheme()" title="切换深浅色">{pages.icon("moon", 15)}</button>
 <a class="tbtn" href="/">返回</a></header>
+<nav class="secnav"><a href="#todo">待处理{f' <b>{n_todo}</b>' if n_todo else ''}</a><a href="#growth">增长</a>
+<a href="#usage">使用</a><a href="#cost">成本</a><a href="#users">用户</a><a href="#health">运行</a></nav>
 {f'<div class="flash">{_e(flash)}</div>' if flash else ''}
-<div class="kpis">{kpi_html}</div>
+{kpi_html}
+
+<section id="todo"><h3 class="sec">待处理 <small>额度申请 · 被拦的登录 · 待登录的邀请 · 反馈</small></h3>
 <div class="card" id="requests"><h2>额度申请 <small>用户在应用里写的用途与反馈 · 批准即发额度并邮件通知 · 勾选可批量，Shift 连选</small></h2>{req_html}</div>
-<div class="grid3">
-<div class="card"><h2>用户增长 <small>累计 · 含被拦与已邀请 · 悬停或点按看明细</small></h2>{grow_html}</div>
-<div class="card"><h2>每日活跃 <small>近 {DAYS} 天 · 悬停或点按看明细</small></h2>{act_html}</div>
-<div class="card"><h2>每日 token 与花费 <small>近 {DAYS} 天 · 悬停或点按看明细</small></h2>{tok_html}</div>
-</div>
-<div class="card" id="geo"><h2>用户分布 <small>已注册 + 被拦 + 已邀请未登录 · 悬停或点按看明细</small></h2>{geo_html}</div>
-<div class="card" id="funnel"><h2>转化漏斗 <small>{since_note}</small></h2>{funnel_html}</div>
-<div class="grid2">
-<div class="card" id="features"><h2>功能使用 <small>近 {DAYS} 天 · 按用过的人数排序</small></h2>{feat_html}</div>
-<div class="card" id="retention"><h2>新用户回访 <small>按注册日 · 只算用户自己打开（夜扫等定时作业不算）· 「—」= 还没到时间</small></h2>{ret_html}</div>
-</div><div style="height:18px"></div>
-<div class="card" id="users"><h2>用户 <small>按最近活跃排序 · 余额低于 ${low_usd:g} 标红</small></h2>{users_html}</div>
 <div class="card" id="waitlist"><h2>被拦的登录 <small>邀请会给对方发邮件（排队慢慢发）· 勾选可批量，Shift 连选</small></h2>{wl_html}</div>
 <div class="card" id="invites"><h2>邀请 <small>已邀请、还没登录的人</small></h2>{invite_form}{pend_html}</div>
-<div class="card" id="rejects"><h2>否决原因 <small>按国家 · 岗位为什么被拒</small></h2>{rej_html}</div>
-<div class="card" id="featcost"><h2>按功能花费 <small>近 {DAYS} 天 · 引擎带来的功能标签</small></h2>{featcost_html}</div>
-<div class="card" id="sources"><h2>来源 <small>用户从哪来的</small></h2>{src_html}</div>
-<div class="card" id="models"><h2>按模型 <small>近 {DAYS} 天</small></h2>{model_html}</div>
-<div class="card" id="recon"><h2>成本对账 <small>我们记的账 vs OpenAI 账单 · 按 UTC 日</small></h2>{recon_html}</div>
-<div class="card" id="errors"><h2>AI 调用失败 <small>上游限流 / 额度 / 网络 · 首次出现会邮件告警</small></h2>{err_html}</div>
 <div class="card" id="feedback"><h2>最近反馈 <small>✉ = 已进每日汇总邮件</small></h2>{fb_html}</div>
+</section>
+
+<section id="growth"><h3 class="sec">增长与留存 <small>人从哪来、走到哪一步、回不回来</small></h3>
+<div class="grid2">
+<div class="card"><h2>用户增长 <small>累计 · 含被拦与已邀请 · 悬停或点按看明细</small></h2>{grow_html}</div>
+<div class="card"><h2>每日活跃 <small>近 {DAYS} 天 · 悬停或点按看明细</small></h2>{act_html}</div>
+</div>
+<div class="card" id="funnel"><h2>转化漏斗 <small>{since_note}</small></h2>{funnel_html}</div>
+<div class="grid2">
+<div class="card" id="retention"><h2>新用户回访 <small>按注册日 · 只算用户自己打开（夜扫等定时作业不算）· 「—」= 还没到时间</small></h2>{ret_html}</div>
+<div class="card" id="sources"><h2>来源 <small>用户从哪来的</small></h2>{src_html}</div>
+</div>
+<div class="card" id="geo"><h2>用户分布 <small>已注册 + 被拦 + 已邀请未登录 · 悬停或点按看明细</small></h2>{geo_html}</div>
+</section>
+
+<section id="usage"><h3 class="sec">产品使用 <small>用了什么、推荐哪里不准</small></h3>
+<div class="grid2">
+<div class="card" id="features"><h2>功能使用 <small>近 {DAYS} 天 · 按用过的人数排序</small></h2>{feat_html}</div>
+<div class="card" id="rejects"><h2>否决原因 <small>按国家 · 岗位为什么被拒</small></h2>{rej_html}</div>
+</div>
+</section>
+
+<section id="cost"><h3 class="sec">成本 <small>计费按我们自己的计量；OpenAI 实际口径只作对照</small></h3>
+<div class="card"><h2>每日 token 与花费 <small>近 {DAYS} 天 · 悬停或点按看明细</small></h2>{tok_html}</div>
+<div class="card" id="recon"><h2>成本对账 <small>我们记的账 vs OpenAI 账单 · 按 UTC 日</small></h2>{recon_html}</div>
+<div class="grid2">
+<div class="card" id="featcost"><h2>按功能花费 <small>近 {DAYS} 天 · 引擎带来的功能标签</small></h2>{featcost_html}</div>
+<div class="card" id="models"><h2>按模型 <small>近 {DAYS} 天</small></h2>{model_html}</div>
+</div>
 <div class="card" id="grants"><h2>额度发放</h2>{gr_html}</div>
+</section>
+
+<section id="users"><h3 class="sec">用户 <small>按最近活跃排序 · 余额低于 ${low_usd:g} 标红 · 在这里加额度</small></h3>
+<div class="card">{users_html}</div>
+</section>
+
+<section id="health"><h3 class="sec">运行状况</h3>
+<div class="card" id="errors"><h2>AI 调用失败 <small>上游限流 / 额度 / 网络 · 首次出现会邮件告警</small></h2>{err_html}</div>
+</section>
 <p class="empty">这里只有账户汇总与用量元数据，不含任何用户空间里的内容。</p>
 </div><script>{pages.THEME_TOGGLE_JS}{TIP_JS}{BULK_JS}</script>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>

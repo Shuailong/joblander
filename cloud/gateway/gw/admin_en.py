@@ -150,6 +150,13 @@ PHRASES = {
     "已注册 ": "Signed up ", "被拦待处理 ": "Blocked, pending ", "已邀请未登录 ": "Invited, not signed in ",
     "累计 ": "Total ", "花费 $": "Spend $", "· 余额 ": "· balance ",
     # 成本对账（gw/recon.py）
+    # 分区（导航 / 小标题 / 数字分组）
+    "待处理": "To do", "增长": "Growth", "使用": "Usage", "成本": "Cost", "运行": "Health",
+    "额度申请 · 被拦的登录 · 待登录的邀请 · 反馈": "credit requests · blocked sign-ins · pending invites · feedback",
+    "增长与留存": "Growth & retention", "人从哪来、走到哪一步、回不回来": "where people come from, how far they get, whether they return",
+    "产品使用": "Product usage", "用了什么、推荐哪里不准": "what gets used, where recommendations miss",
+    "计费按我们自己的计量；OpenAI 实际口径只作对照": "billing uses our own metering; OpenAI actuals are for comparison only",
+    "在这里加额度": "add credit here", "运行状况": "Health",
     "OpenAI 实际 · 7 天": "OpenAI actual · 7 days", "OpenAI 实际 · 本月": "OpenAI actual · this month",
     "成本对账": "Cost reconciliation", "我们记的账 vs OpenAI 账单 · 按 UTC 日": "our metering vs the OpenAI bill · by UTC day",
     "日期（UTC）": "Date (UTC)", "我们记账": "Our metering", "按我们价目重算": "OpenAI tokens × our prices",
