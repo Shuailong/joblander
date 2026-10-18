@@ -407,6 +407,20 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
     errs24 = [e for e in errs if e["at"] >= now - day]
     reqs = snap.get("credit_requests", [])
     pending_reqs = [r for r in reqs if r["status"] == "pending"]
+    # OpenAI 实际口径（计量服务拉来的账单，按 UTC 日）：同样的日子里我们记了多少，一并给出占比
+    actual = recon.actual_by_day(snap.get("openai_bill"), openai_project)
+    actual_kpis = []
+    if actual is not None:
+        from gw.openai_bill import utc_day
+        ours_day: dict[str, float] = defaultdict(float)
+        for u in usage:
+            if not u["model"].startswith("search:"):
+                ours_day[utc_day(u["at"])] += u["cost_usd"]
+        for label, keep in (("OpenAI 实际 · 7 天", lambda d: d >= utc_day(now - 6 * day)),
+                            ("OpenAI 实际 · 本月", lambda d: d[:7] == utc_day(now)[:7])):
+            a = sum(v for d, v in actual.items() if keep(d))
+            o = sum(v for d, v in ours_day.items() if keep(d))
+            actual_kpis.append((f"${a:.2f}", label + (f"（记账的 {a / o * 100:.0f}%）" if o >= 0.01 else ""), ""))
     kpis = [
         (len(users), "用户", ""),
         (len(active7), "7 天活跃", ""),
@@ -416,6 +430,7 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
         *([(f"${budget[0]:.2f} / ${budget[1]:g}", f"本月花费 / 预算（{budget[0] / budget[1] * 100:.0f}%）",
             "warn" if budget[0] >= .7 * budget[1] else "") if budget[1] > 0 else
            (f"${budget[0]:.2f}", "本月花费（未设预算上限）", "warn")] if budget else []),
+        *actual_kpis,
         (len(errs24), "24 小时 AI 失败", "warn" if errs24 else ""),
         *([(f'{sum(1 for u in users if u["status"] == "ready" and u["email"] not in asleep)}'
             f' / {sum(1 for u in users if u["status"] == "ready")}', "机器在线（其余休眠）", "")]

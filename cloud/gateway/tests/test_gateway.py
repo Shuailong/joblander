@@ -1526,6 +1526,8 @@ def test_admin_cost_reconciliation(store):
     assert re.search(r"\$0\.56</td><td class=\"n\">\$0\.56</td><td class=\"n\">\$0\.50</td><td[^>]*>-\$0\.06 \(-11%\)", card)
     assert "150,000" in card and "1 次流式调用" in card and "搜索（Tavily）$0.01" in card
     assert "m-pro-2026-09-01" not in card                           # 带日期的模型名对回价目表
+    # 顶部数字卡片：OpenAI 实际口径（只算选中的项目），附上占同期记账的比例
+    assert '<b>$0.50</b><span>OpenAI 实际 · 7 天（记账的 89%）</span>' in html
     snap["openai_bill"] = None
     empty = admin.render(snap, low_usd=0.5, tz_name="UTC", privacy_version="v2", now=now, prices=PRICES).body.decode()
-    assert "还没有 OpenAI 账单数据" in empty
+    assert "还没有 OpenAI 账单数据" in empty and "OpenAI 实际 · 7 天" not in empty

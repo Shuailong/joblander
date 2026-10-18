@@ -54,6 +54,7 @@ RULES: list[tuple[str, str]] = [
     (rf"{N} 次(?=<)", r"\1×"),
     (r"共 \$\{p\.n\} 人", r"People: ${p.n}"),
     (r"([\d,]+) token(?!s)", r"\1 tokens"),
+    (rf"（记账的 {N}%）", r" (\1% of metered)"),
 ]
 
 PHRASES = {
@@ -149,6 +150,7 @@ PHRASES = {
     "已注册 ": "Signed up ", "被拦待处理 ": "Blocked, pending ", "已邀请未登录 ": "Invited, not signed in ",
     "累计 ": "Total ", "花费 $": "Spend $", "· 余额 ": "· balance ",
     # 成本对账（gw/recon.py）
+    "OpenAI 实际 · 7 天": "OpenAI actual · 7 days", "OpenAI 实际 · 本月": "OpenAI actual · this month",
     "成本对账": "Cost reconciliation", "我们记的账 vs OpenAI 账单 · 按 UTC 日": "our metering vs the OpenAI bill · by UTC day",
     "日期（UTC）": "Date (UTC)", "我们记账": "Our metering", "按我们价目重算": "OpenAI tokens × our prices",
     "OpenAI 实际": "OpenAI actual", "差（实际 − 记账）": "Gap (actual − ours)", "合计（不含今天）": "Total (excl. today)",

@@ -39,22 +39,46 @@ def _diff(actual: float, ours: float) -> str:
     return f"<td{cls}>{'+' if d >= 0 else '-'}${abs(d):.2f}{pct}</td>"
 
 
-def render(raw: str | None, usage: list[dict], prices: dict, project: str, now: float, fmt_time) -> str:
+def load(raw: str | None) -> dict:
     try:
         bill = json.loads(raw) if raw else {}
     except ValueError:
         bill = {}
+    return bill if isinstance(bill, dict) else {}
+
+
+def pick_project(bill: dict, project: str) -> tuple[str, dict[str, float]]:
+    """对哪个 OpenAI 项目：配了就用配的，否则取花费最多的。返回（项目 id，各项目花费）。"""
+    by_proj: dict[str, float] = defaultdict(float)
+    for c in bill.get("costs") or []:
+        by_proj[c["project"]] += c["usd"]
+    names = bill.get("projects") or {}
+    pid = project if project in by_proj or project in names else max(by_proj, key=by_proj.get, default="")
+    return pid, by_proj
+
+
+def actual_by_day(raw: str | None, project: str) -> dict[str, float] | None:
+    """OpenAI 实际花费（选中的项目）按 UTC 日；没有账单数据返回 None。"""
+    bill = load(raw)
+    if not bill.get("costs"):
+        return None
+    pid, _ = pick_project(bill, project)
+    out: dict[str, float] = defaultdict(float)
+    for c in bill["costs"]:
+        if c["project"] == pid:
+            out[c["day"]] += c["usd"]
+    return out
+
+
+def render(raw: str | None, usage: list[dict], prices: dict, project: str, now: float, fmt_time) -> str:
+    bill = load(raw)
     if not bill.get("costs") and not bill.get("usage"):
         why = f"（上次拉取失败：{_e(bill['error'])}）" if bill.get("error") else ""
         return ('<p class="empty">还没有 OpenAI 账单数据' + why + '：在 Secret Manager 的 openai-admin-key 放入只读 Admin key，'
                 '计量服务每 6 小时拉一次最近 30 天。</p>')
 
-    # ---- 选项目：配了就用配的，否则取花费最多的 ----
     names = bill.get("projects") or {}
-    by_proj: dict[str, float] = defaultdict(float)
-    for c in bill["costs"]:
-        by_proj[c["project"]] += c["usd"]
-    pid = project if project in by_proj or project in names else max(by_proj, key=by_proj.get, default="")
+    pid, by_proj = pick_project(bill, project)
     pname = names.get(pid) or pid or "（无项目）"
 
     start_day = utc_day(bill["start"])
