@@ -780,7 +780,7 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         lg = lang_q if lang_q in ("zh", "en") else request.cookies.get("jl_admin_lang")
         if lg not in ("zh", "en"):
             lg = store.mail_lang(email) or "zh"
-        snap = store.admin_snapshot(time.time() - admin.DAYS * 86400)
+        snap = store.admin_snapshot(time.time() - admin.CHART_DAYS * 86400)
         resp = admin.render(snap, low_usd=settings.low_balance_usd, tz_name=settings.timezone,
                             asleep=sleeper.asleep if settings.idle_minutes else None,
                             privacy_version=pages.PRIVACY_VERSION, flash=m[:200],

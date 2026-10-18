@@ -1531,3 +1531,18 @@ def test_admin_cost_reconciliation(store):
     snap["openai_bill"] = None
     empty = admin.render(snap, low_usd=0.5, tz_name="UTC", privacy_version="v2", now=now, prices=PRICES).body.decode()
     assert "还没有 OpenAI 账单数据" in empty and "OpenAI 实际 · 7 天" not in empty
+
+
+def test_admin_translation_stays_linear_on_long_unbroken_text():
+    """英文后台整页翻译：图表数据是一大段没有空格的 JSON，句式规则不许在上面回溯爆炸（曾卡死数分钟）。"""
+    import json as _json
+    import time as _time
+    from gw import admin_en
+    data = _json.dumps({"days": [f"2026-10-{i:02d}" for i in range(90)] * 30, "x": list(range(20000)),
+                        "s": ["已注册", "a•••b@x.com"] * 2000}, ensure_ascii=False, separators=(",", ":"))
+    page = (f'<p>{"a" * 30000}@{"b" * 30000}</p><script type="application/json" id="chart-data">{data}</script>'
+            '<div class="flash">已邀请 a•••b@x.com，邮件已排队发送</div>')
+    t0 = _time.time()
+    out = admin_en.translate(page)
+    assert _time.time() - t0 < 3
+    assert '"Signed up"' in out and "Invited a•••b@x.com; email queued" in out

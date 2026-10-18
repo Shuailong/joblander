@@ -48,13 +48,14 @@ RULES: list[tuple[str, str]] = [
     (rf"已批 {N} 条，每人加 \$([\d.]+)", r"Approved \1, $\2 each"),
     (rf"（{N} 条已处理过，跳过）", r" (\1 already handled, skipped)"),
     (rf"，{N} 封通知邮件已排队", r"; \1 notification emails queued"),
-    (r"已邀请 (\S+@\S+?)(?=，|（|$|<|&)", r"Invited \1"),
-    (r"已清掉 (\S+@\S+?)(?=$|<|&)", r"Removed \1"),
-    (r"(\S+@\S+?) 不在被拦名单", r"\1 is not on the blocked list"),
+    (r"已邀请 ([^\s<>\x22]{1,80}@[^\s<>\x22]{1,120}?)(?=，|（|$|<|&)", r"Invited \1"),
+    (r"已清掉 ([^\s<>\x22]{1,80}@[^\s<>\x22]{1,120}?)(?=$|<|&)", r"Removed \1"),
+    (r"([^\s<>\x22]{1,80}@[^\s<>\x22]{1,120}?) 不在被拦名单", r"\1 is not on the blocked list"),
     (rf"{N} 次(?=<)", r"\1×"),
     (r"共 \$\{p\.n\} 人", r"People: ${p.n}"),
     (r"([\d,]+) token(?!s)", r"\1 tokens"),
     (rf"（记账的 {N}%）", r" (\1% of metered)"),
+    (rf"{N} 天(?=</button>)", r"\1d"),
 ]
 
 PHRASES = {
@@ -150,6 +151,11 @@ PHRASES = {
     "已注册 ": "Signed up ", "被拦待处理 ": "Blocked, pending ", "已邀请未登录 ": "Invited, not signed in ",
     "累计 ": "Total ", "花费 $": "Spend $", "· 余额 ": "· balance ",
     # 成本对账（gw/recon.py）
+    # 交互图
+    "累计 · 含被拦与已邀请": "Cumulative · incl. blocked and invited", "新用户 + 老用户": "new + returning users",
+    "按我们的计量": "by our metering", "当天用过的人": "Active that day", "当天注册": "Signed up that day",
+    "这天没有记录": "Nothing recorded that day", "关闭": "Close", "当天新来": "New that day", "失败": "Failed",
+    "AI 失败": "AI failures", "拖选一段放大 · 双击还原 · 点某天看明细": "Drag to zoom · double-click to reset · click a day for details",
     # 分区（导航 / 小标题 / 数字分组）
     "待处理": "To do", "增长": "Growth", "使用": "Usage", "成本": "Cost", "运行": "Health",
     "额度申请 · 被拦的登录 · 待登录的邀请 · 反馈": "credit requests · blocked sign-ins · pending invites · feedback",
@@ -233,13 +239,28 @@ def country(code: str, zh_name: str) -> str:
     return COUNTRIES.get(code or "", zh_name)
 
 
+_DATA = re.compile(r'<script type="application/json"[^>]*>.*?</script>', re.S)   # 图表数据：只做短语替换
+
+
+def _phrases(s: str) -> str:
+    for zh, en in _PHRASES:
+        s = s.replace(zh, en)
+    return s
+
+
 def translate(html: str) -> str:
     kept: list[str] = []
 
     def stash(m: re.Match) -> str:
         kept.append(m.group(0).replace('alt="截图"', 'alt="Screenshot"'))
         return f"\x00{len(kept) - 1}\x00"
+
+    def stash_data(m: re.Match) -> str:
+        # 一大段没有空格的 JSON：句式规则里的 \S+ 之类在上面会回溯到天荒地老，只换短语（线性）
+        kept.append(_phrases(m.group(0)))
+        return f"\x00{len(kept) - 1}\x00"
     html = _USER.sub(stash, html)
+    html = _DATA.sub(stash_data, html)
     for pat, rep in _RULES:
         html = pat.sub(rep, html)
     for zh, en in _PHRASES:

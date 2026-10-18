@@ -21,6 +21,7 @@ from gw import admin_en, recon
 from gw.geo import mask_ip
 
 DAYS = 30
+CHART_DAYS = 90                                     # 交互图最长看多久（可切 7 / 30 / 90 天）
 PAGE = 10                                           # 每张表一页几条：超过就分页
 # 后台的查询参数：q 搜邮箱；其余是各表的页码（用户 / 被拦 / 额度申请 / 待登录邀请 / 反馈 / 发放 /
 # AI 失败 / 功能使用 / 回访 / 按模型 / 国家 / 城市）
@@ -159,6 +160,15 @@ CSS = """
 .klab{color:var(--ink-3);font-size:12.5px;padding-top:12px}
 a.kpi{color:inherit;text-decoration:none;transition:border-color .15s}a.kpi:hover{border-color:var(--line-strong)}
 .grid2{margin-bottom:18px}
+.rng{margin-left:auto;display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
+.rng button{border:0;background:var(--surface);color:var(--ink-3);font:inherit;font-size:12px;padding:3px 9px;cursor:pointer}
+.rng button+button{border-left:1px solid var(--line)}.rng button.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.ichart .ec{height:240px;width:100%}.ichart .hint{margin:4px 0 0}
+.drill{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.drill .dh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.drill .dg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.drill h4{margin:0 0 6px;font-size:12.5px;color:var(--ink-3);font-weight:550}
+.drill table{width:100%;font-size:12.5px}.drill td{padding:3px 8px 3px 0}
 @media (max-width:820px){.kgrp{grid-template-columns:1fr;gap:6px}.klab{padding-top:0}}
 .adm td.bad{color:var(--red);font-weight:600}.adm tr.tot td{border-top:1px solid var(--line);font-weight:600}
 .foot a{color:inherit}
@@ -390,6 +400,75 @@ box.querySelector('.zre').onclick=()=>svg.transition().call(z.transform,d3.zoomI
 }).catch(()=>msg('世界地图数据没加载出来——看下面的表'));})();"""
 
 
+# 交互图（ECharts）：读页面里的 #chart-data，替换掉服务端兜底图；脚本没加载出来就留着兜底图。
+# 文案都从数据里来（英文版整页翻译只认得到数据里的中文），这里不写中文（注释也不写：会随页面发出去）。
+# 拖选放大开着时 ECharts 不发 click：自己看 pointerdown / pointerup，几乎没动 = 点某天（下钻），动了 = 拖选。
+CHART_JS = r"""(()=>{const el=document.getElementById('chart-data');if(!el||!window.echarts)return;
+const D=JSON.parse(el.textContent),L=D.labels,N=D.days.length,live=[];
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const usd=v=>'$'+(+v).toFixed(v>=10?2:3),num=v=>(+v).toLocaleString();
+const tok=v=>v>=1e6?(v/1e6).toFixed(1)+'M':v>=1e3?Math.round(v/1e3)+'k':''+v;
+function mk(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function drill(box,d){
+  const p=box.querySelector('.drill');p.replaceChildren();p.hidden=false;
+  const head=mk('div','dh');head.append(mk('b',null,d));const x=mk('button','tbtn',L.close);x.onclick=()=>{p.hidden=true;};head.append(x);p.append(head);
+  const r=D.drill[d];if(!r){p.append(mk('p','empty',L.none));return;}
+  const g=mk('div','dg');
+  const col=(title,rows,fmt)=>{if(!rows||!rows.length)return;const c=mk('div');c.append(mk('h4',null,title));
+    const t=mk('table');for(const row of rows){const tr=mk('tr');tr.append(mk('td',null,row[0]));
+      if(fmt){tr.append(mk('td','n',num(row[1])+' '+L.calls));tr.append(mk('td','n',usd(row[2])));}t.append(tr);}c.append(t);g.append(c);};
+  col(L.users+' ('+r.n_users+')',r.users,true);
+  col(L.new+' ('+r.new.length+')',r.new.map(e=>[e]),false);
+  col(L.feats,r.feats,true);col(L.models,r.models,true);
+  p.append(g);if(r.fails)p.append(mk('p','foot',L.fails+' '+r.fails));
+}
+function build(box,range){
+  const key=box.dataset.chart,C=D[key],acc=css('--accent')||'#2f7d6d',ink=css('--ink-3')||'#888',
+    ink2=css('--ink-2')||'#555',line=css('--line')||'#e5e5e5',surf=css('--surface')||'#fff',fg=css('--ink')||'#111';
+  let ec=box.querySelector('.ec');if(!ec){ec=mk('div','ec');box.querySelector('.fbchart').hidden=true;
+    box.append(ec);box.append(mk('p','foot hint',L.hint));const p=mk('div','drill');p.hidden=true;box.append(p);}
+  const old=echarts.getInstanceByDom(ec);if(old)old.dispose();
+  const ch=echarts.init(ec,null,{renderer:'canvas'}),isTok=key==='tok';
+  const color=c=>c==='c'?'#D99A2B':acc,op=c=>c==='a'?.85:c==='b'?.4:.7;
+  const series=C.series.map(([name,data,c])=>({name,type:'bar',stack:'s',data,barMaxWidth:16,
+    itemStyle:{color:color(c),opacity:op(c)},emphasis:{disabled:true}}));
+  if(C.line)series.push({name:C.line[0],type:'line',yAxisIndex:1,data:C.line[1],smooth:.3,showSymbol:false,
+    lineStyle:{color:ink2,width:2},itemStyle:{color:ink2}});
+  const yv=f=>({type:'value',splitLine:{lineStyle:{color:line}},axisLabel:{color:ink,fontSize:11,formatter:f},minInterval:isTok?0:1});
+  ch.setOption({animation:false,textStyle:{fontFamily:'inherit'},
+    grid:{left:46,right:isTok?52:14,top:34,bottom:26},
+    legend:{top:0,left:0,itemWidth:10,itemHeight:10,icon:'roundRect',textStyle:{color:ink,fontSize:12},inactiveColor:line},
+    toolbox:{right:0,top:-2,itemSize:13,feature:{dataZoom:{yAxisIndex:'none',title:{zoom:' ',back:' '}}},iconStyle:{borderColor:ink}},
+    dataZoom:[{type:'inside',zoomOnMouseWheel:false,moveOnMouseMove:false,moveOnMouseWheel:false,preventDefaultMouseMove:false}],
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(127,127,127,.12)'}},backgroundColor:surf,borderColor:line,
+      textStyle:{color:fg,fontSize:12},formatter:ps=>{const i=ps[0].dataIndex;let h='<b>'+D.days[i]+'</b>';
+        for(const p of ps){const v=p.seriesType==='line'?usd(p.value):isTok?num(p.value):p.value;h+='<br>'+p.marker+p.seriesName+' '+v;}
+        for(const [n,a] of (C.extra||[]))if(a[i])h+='<br>'+n+' '+num(a[i]);return h;}},
+    xAxis:{type:'category',data:D.days.map(d=>d.slice(5)),axisTick:{show:false},axisLine:{lineStyle:{color:line}},axisLabel:{color:ink,fontSize:11}},
+    yAxis:isTok?[yv(tok),{...yv(v=>'$'+v),splitLine:{show:false}}]:[yv(null)],series});
+  ch.dispatchAction({type:'takeGlobalCursor',key:'dataZoomSelect',dataZoomSelectActive:true});
+  const set=n=>{box.dataset.range=n;ch.dispatchAction({type:'dataZoom',startValue:Math.max(0,N-n),endValue:N-1});
+    document.querySelectorAll('.rng[data-for="'+key+'"] button').forEach(b=>b.classList.toggle('on',+b.dataset.n===n));};
+  set(range);
+  ch.getZr().on('dblclick',()=>set(+box.dataset.range||30));
+  if(!ec.dataset.bound){ec.dataset.bound=1;let down=null;
+    ec.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];},true);
+    ec.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;down=null;
+      const c=echarts.getInstanceByDom(ec),r=ec.getBoundingClientRect(),pt=[e.clientX-r.left,e.clientY-r.top];
+      if(!c.containPixel('grid',pt))return;const i=c.convertFromPixel({gridIndex:0},pt)[0];
+      if(D.days[i])drill(box,D.days[i]);},true);}
+  box.setRange=set;return ch;
+}
+const boxes=[...document.querySelectorAll('.ichart[data-chart]')];
+const all=()=>{live.length=0;for(const b of boxes)live.push(build(b,+b.dataset.range||30));};
+all();
+document.querySelectorAll('.rng').forEach(r=>{r.hidden=false;r.addEventListener('click',e=>{const b=e.target.closest('button');
+  if(!b)return;const box=document.querySelector('.ichart[data-chart="'+r.dataset.for+'"]');box.setRange&&box.setRange(+b.dataset.n);});});
+addEventListener('resize',()=>live.forEach(c=>c.resize()));
+new MutationObserver(all).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});
+})();"""
+
+
 def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, flash: str = "",
            asleep: set[str] | None = None, params: dict | None = None, mail: dict | None = None,
            now: float | None = None, budget: tuple[float, float] | None = None, lang: str = "zh",
@@ -399,8 +478,10 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
         snap = {**snap, "geo": [{**g, "country_name": admin_en.country(g["country"], g["country_name"])}
                                 for g in snap.get("geo", [])]}
     tz = ZoneInfo(tz_name)
-    users, usage = snap["users"], snap["usage"]
     day = 86400
+    # 快照取 CHART_DAYS 天（图表可切 7 / 30 / 90 天）；其余卡片仍按近 DAYS 天算
+    users, usage_all = snap["users"], snap["usage"]
+    usage = [u for u in usage_all if u["at"] >= now - DAYS * day]
     params = {k: str(v) for k, v in (params or {}).items() if k in RET_KEYS and v}
     q = params.get("q", "").strip().lower()
     hit = (lambda e: q in e) if q else (lambda e: True)                                 # noqa: E731
@@ -421,7 +502,8 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
     today0 = datetime.fromtimestamp(now, tz).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     total_spent = sum(u["spent_usd"] for u in users)
     lows = [u for u in users if u["credit_usd"] - u["spent_usd"] < low_usd]
-    errs = snap.get("ai_errors", [])
+    errs_all = snap.get("ai_errors", [])
+    errs = [e for e in errs_all if e["at"] >= now - DAYS * day]
     errs24 = [e for e in errs if e["at"] >= now - day]
     reqs = snap.get("credit_requests", [])
     pending_reqs = [r for r in reqs if r["status"] == "pending"]
@@ -471,7 +553,9 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
     kpi_html = kpi_row("待处理", todo_kpis) + kpi_row("用户", user_kpis) + kpi_row("花费", cost_kpis)
     n_todo = len(pending_reqs) + len(snap["waitlist"])
 
-    days = [datetime.fromtimestamp(now - i * day, tz).strftime("%Y-%m-%d") for i in range(DAYS - 1, -1, -1)]
+    # 图表算 CHART_DAYS 天（交互图可切范围）；服务端兜底图（脚本没加载出来时看的）只画最后 DAYS 天
+    cdays = [datetime.fromtimestamp(now - i * day, tz).strftime("%Y-%m-%d") for i in range(CHART_DAYS - 1, -1, -1)]
+    days = cdays[-DAYS:]
     axis = lambda mid: (f'<div class="axis"><span>{days[0][5:]}</span><span>{mid}</span>'   # noqa: E731
                         f'<span>{days[-1][5:]}</span></div>')
 
@@ -491,11 +575,12 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
     def stage_on(m: list, d: str) -> int:              # 2 注册 / 1 已邀请 / 0 被拦 / -1 还没出现
         return next((k for k in (2, 1, 0) if m[k] and m[k] <= d), -1)
 
-    funnel, new_in = [], []
-    for d in days:
+    cfunnel, cnew_in = [], []
+    for d in cdays:
         st = [stage_on(m, d) for m in marks.values()]
-        funnel.append((st.count(2), st.count(1), st.count(0)))
-        new_in.append(sum(1 for m in marks.values() if min(x for x in m if x) == d))
+        cfunnel.append((st.count(2), st.count(1), st.count(0)))
+        cnew_in.append(sum(1 for m in marks.values() if min(x for x in m if x) == d))
+    funnel, new_in = cfunnel[-DAYS:], cnew_in[-DAYS:]
     grow = _plot(days, funnel, [[_day(d), f"a|已注册 {f[0]}", f"b|已邀请未登录 {f[1]}", f"c|被拦待处理 {f[2]}",
                                  f"|累计 {sum(f)} · 当天新来 {n}"] for d, f, n in zip(days, funnel, new_in)],
                  whole=True, foot=axis(f"{DAYS} 天新来 {sum(new_in)} · 累计 {sum(funnel[-1])}（注册 {funnel[-1][0]}）"))
@@ -508,10 +593,11 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
     active: dict[str, set] = defaultdict(set)
     for a in snap.get("active_days", []):
         active[a["day"]].add(a["email"])
-    for u in usage:                                          # 记活跃日之前的日子：调过 AI 也算用过
+    for u in usage_all:                                      # 记活跃日之前的日子：调过 AI 也算用过
         active[_t(u["at"], tz, "%Y-%m-%d")].add(u["email"])
-    new = [sum(1 for j in joined.values() if j == d) for d in days]
-    old = [len({e for e in active[d] if e in joined and joined[e] < d}) for d in days]
+    cnew = [sum(1 for j in joined.values() if j == d) for d in cdays]
+    cold = [len({e for e in active[d] if e in joined and joined[e] < d}) for d in cdays]
+    new, old = cnew[-DAYS:], cold[-DAYS:]
     act = _plot(days, list(zip(new, old)), [[_day(d), f"a|新用户 {n}", f"b|老用户 {o}", f"|合计活跃 {n + o}"]
                                             for d, n, o in zip(days, new, old)],
                 whole=True, foot=axis(f"今天活跃 {new[-1] + old[-1]} · {DAYS} 天新注册 {sum(new)}"))
@@ -521,12 +607,19 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 
     # ---- 每日 token 与花费 ----
     fail_day: dict[str, int] = defaultdict(int)
-    for e in errs:
+    for e in errs_all:
         fail_day[_t(e["at"], tz, "%Y-%m-%d")] += 1
     per_day: dict[str, list] = defaultdict(lambda: [0, 0, 0.0, 0])
-    for u in usage:
-        k = per_day[_t(u["at"], tz, "%Y-%m-%d")]
+    # 下钻：每天谁用了 / 花在哪些功能 / 哪些模型
+    d_user: dict[str, dict] = defaultdict(lambda: defaultdict(lambda: [0, 0.0]))
+    d_feat: dict[str, dict] = defaultdict(lambda: defaultdict(lambda: [0, 0.0]))
+    d_model: dict[str, dict] = defaultdict(lambda: defaultdict(lambda: [0, 0.0]))
+    for u in usage_all:
+        dk = _t(u["at"], tz, "%Y-%m-%d")
+        k = per_day[dk]
         k[0] += u["prompt_tokens"]; k[1] += u["completion_tokens"]; k[2] += u["cost_usd"]; k[3] += 1
+        for agg, key in ((d_user, u["email"]), (d_feat, u.get("feature") or ""), (d_model, u["model"])):
+            agg[dk][key][0] += 1; agg[dk][key][1] += u["cost_usd"]
     tok = _plot(days, [(per_day[d][1], per_day[d][0]) for d in days],
                 [[_day(d), f"a|输出 {per_day[d][1]:,} token", f"b|输入 {per_day[d][0]:,} token",
                   f"l|花费 ${per_day[d][2]:.3f}", f"|{per_day[d][3]} 次调用"
@@ -536,6 +629,49 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
                           f"${sum(per_day[d][2] for d in days):.2f}"))
     tok_html = ('<div class="legend"><span><i class="a"></i>输出 token</span><span><i class="b"></i>输入 token</span>'
                 '<span><i class="l"></i>花费（右轴）</span></div>' + tok)
+
+    # ---- 交互图的数据（浏览器端用 ECharts 画：切范围 / 开关序列 / 拖选放大 / 点某天下钻）----
+    from gw import bi
+
+    def flabel(k: str) -> str:
+        if not k:
+            return "未标注（引擎升级前的调用）"
+        return f"定时：{bi.JOB_LABELS.get(k[4:], k[4:])}" if k.startswith("job:") else bi.LABELS.get(k, k)
+
+    def top(agg: dict, label=lambda k: k, n: int = 8) -> list:
+        return [[label(k), v[0], round(v[1], 4)] for k, v in sorted(agg.items(), key=lambda kv: -kv[1][1])[:n]]
+    reg_on = defaultdict(list)
+    for e, j in joined.items():
+        reg_on[j].append(mask(e))
+    drill = {}
+    for d in cdays:
+        users_d = {e: d_user[d].get(e, [0, 0.0]) for e in active[d] | set(d_user[d])}
+        if not (users_d or reg_on[d] or fail_day[d]):
+            continue
+        drill[d] = {"users": [[mask(e), v[0], round(v[1], 4)] for e, v in
+                              sorted(users_d.items(), key=lambda kv: (-kv[1][1], -kv[1][0]))[:12]],
+                    "n_users": len(users_d), "new": reg_on[d][:12],
+                    "feats": top(d_feat[d], flabel), "models": top(d_model[d]), "fails": fail_day[d]}
+    chart_data = {
+        "days": cdays, "drill": drill,
+        "grow": {"series": [["已注册", [f[0] for f in cfunnel], "a"], ["已邀请未登录", [f[1] for f in cfunnel], "b"],
+                            ["被拦待处理", [f[2] for f in cfunnel], "c"]], "extra": [["当天新来", cnew_in]]},
+        "act": {"series": [["新用户（当天注册）", cnew, "a"], ["老用户（当天用过）", cold, "b"]]},
+        "tok": {"series": [["输出 token", [per_day[d][1] for d in cdays], "a"], ["输入 token", [per_day[d][0] for d in cdays], "b"]],
+                "line": ["花费（右轴）", [round(per_day[d][2], 4) for d in cdays]],
+                "extra": [["调用", [per_day[d][3] for d in cdays]], ["失败", [fail_day[d] for d in cdays]]]},
+        "labels": {"users": "当天用过的人", "new": "当天注册", "feats": "按功能花费", "models": "按模型", "fails": "AI 失败",
+                   "calls": "调用", "none": "这天没有记录", "close": "关闭",
+                   "hint": "拖选一段放大 · 双击还原 · 点某天看明细"},
+    }
+    # JSON 放进 <script type="application/json">：不转义中文（英文版整页翻译要能匹配到），只防 </script>
+    chart_json = json.dumps(chart_data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+    def rng(key: str) -> str:
+        """范围切换按钮：脚本加载出来才显示（兜底图固定 30 天）。"""
+        return (f'<span class="rng" data-for="{key}" hidden>' + "".join(
+            f'<button type="button" data-n="{n}"{" class=on" if n == 30 else ""}>{n} 天</button>' for n in (7, 30, 90))
+            + '</span>')
 
     # ---- AI 失败（按天 × 状态码 × 类型汇总）----
     eg: dict[tuple, list] = {}
@@ -886,8 +1022,10 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 
 <section id="growth"><h3 class="sec">增长与留存 <small>人从哪来、走到哪一步、回不回来</small></h3>
 <div class="grid2">
-<div class="card"><h2>用户增长 <small>累计 · 含被拦与已邀请 · 悬停或点按看明细</small></h2>{grow_html}</div>
-<div class="card"><h2>每日活跃 <small>近 {DAYS} 天 · 悬停或点按看明细</small></h2>{act_html}</div>
+<div class="card"><h2>用户增长 <small>累计 · 含被拦与已邀请</small>{rng("grow")}</h2>
+<div class="ichart" data-chart="grow"><div class="fbchart">{grow_html}</div></div></div>
+<div class="card"><h2>每日活跃 <small>新用户 + 老用户</small>{rng("act")}</h2>
+<div class="ichart" data-chart="act"><div class="fbchart">{act_html}</div></div></div>
 </div>
 <div class="card" id="funnel"><h2>转化漏斗 <small>{since_note}</small></h2>{funnel_html}</div>
 <div class="grid2">
@@ -905,7 +1043,8 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 </section>
 
 <section id="cost"><h3 class="sec">成本 <small>计费按我们自己的计量；OpenAI 实际口径只作对照</small></h3>
-<div class="card"><h2>每日 token 与花费 <small>近 {DAYS} 天 · 悬停或点按看明细</small></h2>{tok_html}</div>
+<div class="card"><h2>每日 token 与花费 <small>按我们的计量</small>{rng("tok")}</h2>
+<div class="ichart" data-chart="tok"><div class="fbchart">{tok_html}</div></div></div>
 <div class="card" id="recon"><h2>成本对账 <small>我们记的账 vs OpenAI 账单 · 按 UTC 日</small></h2>{recon_html}</div>
 <div class="grid2">
 <div class="card" id="featcost"><h2>按功能花费 <small>近 {DAYS} 天 · 引擎带来的功能标签</small></h2>{featcost_html}</div>
@@ -923,6 +1062,9 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 </section>
 <p class="empty">这里只有账户汇总与用量元数据，不含任何用户空间里的内容。</p>
 </div><script>{pages.THEME_TOGGLE_JS}{TIP_JS}{BULK_JS}</script>
+<script type="application/json" id="chart-data">{chart_json}</script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script>{CHART_JS}</script>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>{MAP_JS}</script>"""
