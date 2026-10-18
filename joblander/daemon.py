@@ -89,6 +89,16 @@ class Daemon:
         self.state[f"done.{key}"] = today
         return True
 
+    def _skip_idle(self, job: str) -> bool:
+        """云端版：账户 N 天没自己打开过，花 AI 钱的定时作业（夜扫、周报）就不跑，记一笔 job.skipped。
+        今天已标记跑过（_due_daily 在前），回来后次日照常；急的话「新机会」里点「立即搜」。"""
+        from joblander import activity
+        if not activity.idle(self.cfg):
+            return False
+        self._log().append("job.skipped", "daemon", {"job": job, "reason": "idle",
+                                                     "days": activity.idle_days()})
+        return True
+
     # ---------- jobs ----------
 
     def job_transcript_watch(self):
@@ -261,7 +271,7 @@ class Daemon:
     def job_nightly_sourcing(self):
         """夜扫（W1 主动侦察）：他睡觉时按偏好抓 MCF 新岗 → fit 评分 → 待入池；晨起决策。
         Gmail 侧的 job alert 邮件由 30min 循环持续覆盖，夜扫不重复拉。"""
-        if not self._due_daily("sourcing", 2, 30):
+        if not self._due_daily("sourcing", 2, 30) or self._skip_idle("nightly_sourcing"):
             return
         from joblander.notify import notify
         from joblander.sourcing import source_all
@@ -296,7 +306,7 @@ class Daemon:
                    "http://127.0.0.1:8899/#diary")
 
     def job_weekly(self):
-        if not self._due_daily("weekly", 20, 0, weekday=6):
+        if not self._due_daily("weekly", 20, 0, weekday=6) or self._skip_idle("weekly_report"):
             return
         from joblander.notion import NotionClient
         from joblander.notify import notify

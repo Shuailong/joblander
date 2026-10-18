@@ -72,6 +72,13 @@ class Settings:
     monthly_budget_usd: float = 0.0   # 全平台每月 AI 预算（计量口按它熔断）；0 = 不设上限
     model_prices: dict = field(default_factory=dict)   # 计量价目表（后台成本对账：拿 OpenAI 的 token 按它重算）
     openai_project: str = ""     # 成本对账对哪个 OpenAI 项目；空 = 取花费最多的那个
+    # 付费续用（验证付费意愿）：Stripe 付款链接 + 显示的价格 + 付一次加多少额度；三个都配了才在应用里出现
+    pay_url: str = ""            # https://buy.stripe.com/…（会附上 client_reference_id，后台按它对人）
+    pay_price: str = ""          # 显示给用户的价格，如 "$9"
+    pay_credit_usd: float = 0.0  # 管理员确认收款后，开通时加多少额度
+
+    def pay_on(self) -> bool:
+        return self.pay_url.startswith("https://") and bool(self.pay_price) and self.pay_credit_usd > 0
 
 
 # ---------- 来源：从哪来的（来源网站域名 + utm 标签），只记第一次 ----------
@@ -104,6 +111,11 @@ def read_source(cookie: str | None) -> dict:
 
 def _sign(secret: str, payload: str) -> str:
     return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def make_pay_ref(secret: str, email: str) -> str:
+    """付款链接里带的 client_reference_id：不把邮箱放进网址，后台用同一算法把 Stripe 上的这串对回是谁。"""
+    return "jl-" + hmac.new(secret.encode(), b"pay:" + email.lower().encode(), hashlib.sha256).hexdigest()[:12]
 
 
 def make_session(secret: str, email: str, now: float | None = None) -> str:
@@ -697,6 +709,9 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         return {"balance_usd": round(max(user.balance_usd, 0), 4),
                 "credit_usd": round(user.credit_usd, 4), "spent_usd": round(user.spent_usd, 4)}
 
+    def pay_ref(email: str) -> str:
+        return make_pay_ref(settings.session_secret, email)
+
     @app.get("/_gw/me")
     async def me(request: Request):
         """应用侧栏的账户菜单与设置页「账户」一节用：同源直接问网关，不经用户 machine。"""
@@ -717,7 +732,21 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                         "url": f"/_gw/news?lang={lg}"} if n else None}
         if v2():
             out["analytics"] = analytics_state(user)
+        if settings.pay_on():
+            out["pay"] = {"url": f"{settings.pay_url}?client_reference_id={pay_ref(user.email)}",
+                          "price": settings.pay_price, "credit_usd": settings.pay_credit_usd}
         return out
+
+    @app.post("/_gw/pay-click")
+    async def pay_click(request: Request):
+        """点了「付费续用」：记一笔（点了没付 ≠ 没人点），前端随后打开 Stripe 付款页。"""
+        email = current(request)
+        if not email or store.get(email) is None:
+            return Response(status_code=401)
+        if not same_origin(request):
+            return Response(status_code=403)
+        store.note_pay_click(email)
+        return {"ok": True}
 
     @app.post("/_gw/credit-request")
     async def credit_request(request: Request):
@@ -790,7 +819,9 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                             budget=(store.spent_since(datetime.now(ZoneInfo(settings.timezone)).replace(
                                 day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()),
                                 settings.monthly_budget_usd), lang=lg,
-                            prices=settings.model_prices, openai_project=settings.openai_project)
+                            prices=settings.model_prices, openai_project=settings.openai_project,
+                            pay={"on": settings.pay_on(), "price": settings.pay_price,
+                                 "credit_usd": settings.pay_credit_usd, "ref": pay_ref})
         if lang_q in ("zh", "en"):
             resp.set_cookie("jl_admin_lang", lang_q, max_age=365 * 86400, samesite="lax", httponly=True, secure=True)
         return resp
@@ -906,6 +937,31 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             return back("没加：金额须在 0–100 之间，且对方已登录过", form, "users")
         store.grant(target, usd, f"后台手工发放（{admin_email}）")
         return back(f"已给 {mask(target)} 加 ${usd:g}，余额 ${store.get(target).balance_usd:.2f}", form, "users")
+
+    @app.post("/_gw/admin/pay")
+    async def admin_pay(request: Request):
+        """确认收到 Stripe 付款后开通：填邮箱或付款页上的参考号（jl-…），加额度、记一笔付费、发信告诉对方。"""
+        got = await admin_form(request)
+        if got is None:
+            return Response(status_code=404)
+        admin_email, form = got
+        who = str(form.get("who") or "").strip().lower()
+        if who.startswith("jl-"):
+            who = next((u["email"] for u in store.admin_snapshot(time.time())["users"]
+                        if pay_ref(u["email"]) == who), "")
+        try:
+            usd = float(form.get("usd") or settings.pay_credit_usd or 0)
+        except ValueError:
+            usd = 0
+        user = store.get(who) if who else None
+        if user is None or not 0 < usd <= 100:
+            return back("没开通：找不到这个人（邮箱或参考号不对），或额度不在 0–100 之间", form, "pay")
+        note = str(form.get("note") or "").strip() or f"Stripe · {settings.pay_price or '?'}（{admin_email}）"
+        store.record_payment(user.email, usd, note)
+        u = store.get(user.email)
+        mailed = queue_mail(u.email, "paid", store.mail_lang(u.email), amount=f"{usd:g}",
+                            balance=f"{max(u.balance_usd, 0):.2f}")
+        return back(f"已开通 {mask(u.email)}：加 ${usd:g}" + ("，邮件已排队发送" if mailed else ""), form, "pay")
 
     def decide(rid: int, approve: bool, usd: float, admin_email: str) -> dict | None:
         """批 / 不批一条；批了就发额度，并把通知邮件排进队列。"""

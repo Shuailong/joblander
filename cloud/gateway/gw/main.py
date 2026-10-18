@@ -89,6 +89,9 @@ def build():
         reclaim_ghost_days=0 if gcp() else int(env("RECLAIM_GHOST_DAYS", "3")),
         model_prices=prices,
         openai_project=env("OPENAI_PROJECT_ID", ""),
+        pay_url=env("PAY_URL", ""),
+        pay_price=env("PAY_PRICE", ""),
+        pay_credit_usd=float(env("PAY_CREDIT_USD", "0")),
     )
     if settings.mail_from:                   # 有了已验证域名，给管理员的通知也用它发
         settings.feedback_from = settings.mail_from

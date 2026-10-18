@@ -75,7 +75,7 @@ def render(raw: str | None, usage: list[dict], prices: dict, project: str, now: 
     if not bill.get("costs") and not bill.get("usage"):
         why = f"（上次拉取失败：{_e(bill['error'])}）" if bill.get("error") else ""
         return ('<p class="empty">还没有 OpenAI 账单数据' + why + '：在 Secret Manager 的 openai-admin-key 放入只读 Admin key，'
-                '计量服务每 6 小时拉一次最近 30 天。</p>')
+                '计量服务每 6 小时拉一次 30 天的账单。</p>')
 
     names = bill.get("projects") or {}
     pid, by_proj = pick_project(bill, project)

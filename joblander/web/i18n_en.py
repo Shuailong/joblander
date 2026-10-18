@@ -3,6 +3,13 @@
 EN: dict[str, str] = {
  '评分、定制简历、brief 等 AI 生成按实际用量扣；不够用可以申请追加。': 'Scoring, tailored resumes, briefs and other AI generation are charged by actual usage; request more if it runs short.',
  '申请更多额度': 'Request more credit',
+ '额度申请已提交，批准后会发邮件告诉你。': "Your credit request is in — you'll get an email once it's approved.",
+ '或申请免费额度': 'or request free credit',
+ '付费续用（{p}，加 ${c} 额度）': 'Keep going: {p} for ${c} credit',
+ '付款后我们会尽快开通（一般 12 小时内），开通后发邮件告诉你': "Once you've paid we'll activate it soon (usually within 12 hours) and email you",
+ '付费续用': 'Keep going (paid)',
+ '去付款': 'Pay',
+ '{p} 一次，加 ${c} AI 额度。付款后一般 12 小时内开通，开通后发邮件告诉你。': "{p} one-off for ${c} of AI credit. We usually activate within 12 hours of payment and email you when it's done.",
  '写几句你在用它做什么、哪里好用哪里不好用；批准后额度自动到账，并发邮件告诉你。': "Tell us a little about what you're using it for, what works and what doesn't; once approved, the credit is added and you'll get an email.",
  '申请': 'Request',
  '已申请': 'Requested',

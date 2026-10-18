@@ -154,6 +154,20 @@ _USER = {
                "<p>Thanks for the feedback — use Feedback in the app or reply to this email any time.</p>"
                "<p><a href='{url}'>Open joblander</a></p>"),
     },
+    "paid": {
+        "zh": ("付款已收到，额度已开通",
+               "<p>你好，</p><p>谢谢你的支持！付款已收到，已给 <b>{email}</b> 加上 <b>${amount}</b> AI 额度，"
+               "现在余额 <b>${balance}</b>，所有 AI 功能都可以接着用了。</p>"
+               "<p>Joblander 还是一个人在做的小产品，你的付费就是它能继续下去的理由。"
+               "哪里不好用、想要什么，回复这封邮件或在应用里点「反馈」都可以。</p>"
+               "<p><a href='{url}'>打开 joblander</a></p>"),
+        "en": ("Payment received — credit added",
+               "<p>Hi,</p><p>Thank you for your support! Your payment came through and <b>${amount}</b> of AI credit "
+               "has been added to <b>{email}</b>. Your balance is now <b>${balance}</b> and every AI feature works again.</p>"
+               "<p>Joblander is a small product built by one person — paying users are what keep it going. "
+               "Reply to this email or use Feedback in the app with anything that's not working or that you'd like.</p>"
+               "<p><a href='{url}'>Open joblander</a></p>"),
+    },
 }
 
 # 提醒：已邀请、还没登录的人再收一封（正文同邀请信，标题点明是提醒）

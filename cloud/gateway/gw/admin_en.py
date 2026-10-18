@@ -56,6 +56,8 @@ RULES: list[tuple[str, str]] = [
     (r"([\d,]+) token(?!s)", r"\1 tokens"),
     (rf"（记账的 {N}%）", r" (\1% of metered)"),
     (rf"{N} 天(?=</button>)", r"\1d"),
+    (rf"{N} 天点了付费的人", r"Pay clickers (\1 days)"),
+    (r"已开通 ([^\s<>\x22]{1,80}@[^\s<>\x22]{1,120}?)：加 \$([\d.]+)", r"Activated \1: +$\2"),
 ]
 
 PHRASES = {
@@ -151,6 +153,20 @@ PHRASES = {
     "已注册 ": "Signed up ", "被拦待处理 ": "Blocked, pending ", "已邀请未登录 ": "Invited, not signed in ",
     "累计 ": "Total ", "花费 $": "Spend $", "· 余额 ": "· balance ",
     # 成本对账（gw/recon.py）
+    # 付费
+    "付费人数（累计）": "Paying users (total)", "付费次数（累计）": "Payments (total)", "天点了付费的人": "-day pay clickers",
+    "点了之后付了": "Clicked → paid", "验证付费意愿 · 点了没付 ≠ 没人点": "willingness to pay · clicked-but-didn’t-pay ≠ nobody clicked",
+    "邮箱或参考号 jl-…": "Email or reference jl-…", "邮箱或参考号": "Email or reference", "确认收款并开通": "Confirm payment & activate",
+    "参考号": "Reference", "点了几次": "Clicks", "已付": "Paid", "未付": "Not paid", "开通": "Activate",
+    "还没有人点过付费": "Nobody has clicked pay yet", "还没有付费记录": "No payments yet", "点了付费": "Pay clicks",
+    "已开通": "Activated", "备注": "Note", "付费入口已开启：": "Pay button is live: ", " 一次 · 开通加 $": " per payment · activation adds $",
+    "付费入口未开启（配 PAY_URL / PAY_PRICE / PAY_CREDIT_USD 后才在应用里出现）":
+        "Pay button is off (set PAY_URL / PAY_PRICE / PAY_CREDIT_USD to show it in the app)",
+    " · 收到 Stripe 的付款通知后，按邮箱或付款记录里的参考号（client_reference_id）开通；开通会加额度并发信":
+        " · after Stripe’s payment email, activate by email or the payment’s reference (client_reference_id); activation adds credit and emails them",
+    "没开通：找不到这个人（邮箱或参考号不对），或额度不在 0–100 之间":
+        "Not activated: no such user (check the email or reference), or the amount isn’t 0–100",
+    "已开通 ": "Activated ", "付费": "Pay", " 额度": " credit", "时间": "Time", "额度": "Credit",
     # 交互图
     "累计 · 含被拦与已邀请": "Cumulative · incl. blocked and invited", "新用户 + 老用户": "new + returning users",
     "按我们的计量": "by our metering", "当天用过的人": "Active that day", "当天注册": "Signed up that day",
@@ -179,7 +195,7 @@ PHRASES = {
     "账单拉取于 ": "Bill fetched ", "；最近一次拉取失败：": "; last fetch failed: ",
     " · OpenAI 账单有几小时延迟，今天的数会偏少": " · the OpenAI bill lags a few hours, so today reads low",
     "还没有 OpenAI 账单数据": "No OpenAI bill data yet", "（上次拉取失败：": " (last fetch failed: ",
-    "：在 Secret Manager 的 openai-admin-key 放入只读 Admin key，计量服务每 6 小时拉一次最近 30 天。":
+    "：在 Secret Manager 的 openai-admin-key 放入只读 Admin key，计量服务每 6 小时拉一次 30 天的账单。":
         ": put a read-only Admin key in the openai-admin-key secret; the meter pulls the last 30 days every 6 hours.",
     "（无项目）": "(no project)", "（其他）": "(other)",
     # back(...) 提示

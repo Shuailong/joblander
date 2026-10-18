@@ -85,6 +85,9 @@
     <div class="meta"><span id="me-credit">—</span> ｜ {{ _('评分、定制简历、brief 等 AI 生成按实际用量扣；不够用可以申请追加。') }}</div>
     <div class="meter" id="me-meter"><i style="width:0"></i></div></div>
     <a class="btn" href="/_gw/account">{{ _('用量明细') }}</a></div>
+  <div class="row" id="me-pay" hidden><div class="body"><b>{{ _('付费续用') }}</b>
+    <div class="meta" id="me-pay-meta"></div></div>
+    <button class="btn pri" id="me-pay-btn">{{ _('去付款') }}</button></div>
   <div class="row"><div class="body"><b>{{ _('申请更多额度') }}</b>
     <div class="meta" id="me-req">{{ _('写几句你在用它做什么、哪里好用哪里不好用；批准后额度自动到账，并发邮件告诉你。') }}</div></div>
     <button class="btn" id="me-req-btn" onclick="dlg('dlg-credit')">{{ _('申请') }}</button></div>
@@ -102,6 +105,12 @@ jlMe.then(me => {
   m.firstElementChild.style.width = (me.credit_usd > 0 ? Math.min(100, me.balance_usd / me.credit_usd * 100) : 0) + '%';
   m.classList.toggle('low', me.low);
   document.getElementById('me-admin').hidden = !me.admin;
+  if (me.pay) {
+    document.getElementById('me-pay').hidden = false;
+    document.getElementById('me-pay-meta').textContent = {{ _('{p} 一次，加 ${c} AI 额度。付款后一般 12 小时内开通，开通后发邮件告诉你。')|jsq }}
+      .replace('{p}', me.pay.price).replace('{c}', me.pay.credit_usd);
+    document.getElementById('me-pay-btn').onclick = () => jlPay(me.pay);
+  }
   reqState(me.request);
 });
 // 额度申请的状态：待批时按钮变灰；批过 / 没批的结果留在这一行，提交后由 base.html 的对话框发事件刷新

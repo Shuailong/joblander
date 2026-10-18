@@ -25,7 +25,7 @@ CHART_DAYS = 90                                     # 交互图最长看多久�
 PAGE = 10                                           # 每张表一页几条：超过就分页
 # 后台的查询参数：q 搜邮箱；其余是各表的页码（用户 / 被拦 / 额度申请 / 待登录邀请 / 反馈 / 发放 /
 # AI 失败 / 功能使用 / 回访 / 按模型 / 国家 / 城市）
-RET_KEYS = ("q", "pu", "pw", "pr", "pi", "pf", "pg", "pe", "pt", "pv", "pm", "pc", "py", "pb", "ps", "pj")
+RET_KEYS = ("q", "pu", "pw", "pr", "pi", "pf", "pg", "pe", "pt", "pv", "pm", "pc", "py", "pb", "ps", "pj", "pk", "pp")
 
 _STATUS = {"ready": "就绪", "asleep": "休眠", "new": "未开通", "provisioning": "开通中", "failed": "开通失败", "deleting": "删除中",
            "released": "已回收（闲置，数据在卷上）"}
@@ -160,6 +160,7 @@ CSS = """
 .klab{color:var(--ink-3);font-size:12.5px;padding-top:12px}
 a.kpi{color:inherit;text-decoration:none;transition:border-color .15s}a.kpi:hover{border-color:var(--line-strong)}
 .grid2{margin-bottom:18px}
+.adm h3.sub{font-size:12.5px;color:var(--ink-3);font-weight:550;margin:4px 0 8px}
 .rng{margin-left:auto;display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
 .rng button{border:0;background:var(--surface);color:var(--ink-3);font:inherit;font-size:12px;padding:3px 9px;cursor:pointer}
 .rng button+button{border-left:1px solid var(--line)}.rng button.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
@@ -472,7 +473,7 @@ new MutationObserver(all).observe(document.documentElement,{attributes:true,attr
 def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, flash: str = "",
            asleep: set[str] | None = None, params: dict | None = None, mail: dict | None = None,
            now: float | None = None, budget: tuple[float, float] | None = None, lang: str = "zh",
-           prices: dict | None = None, openai_project: str = "") -> HTMLResponse:
+           prices: dict | None = None, openai_project: str = "", pay: dict | None = None) -> HTMLResponse:
     now = now or time.time()
     if lang == "en":                                   # 国家名按英文（离线库记的是中文名）；其余文案出页前整页翻
         snap = {**snap, "geo": [{**g, "country_name": admin_en.country(g["country"], g["country_name"])}
@@ -550,7 +551,20 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
         return (f'<div class="kgrp"><span class="klab">{title}</span><div class="kpis">' + "".join(
             f'<a class="kpi {c}" href="{h}"><b>{v}</b><span>{label}</span></a>' for v, label, c, h in items)
             + '</div></div>')
-    kpi_html = kpi_row("待处理", todo_kpis) + kpi_row("用户", user_kpis) + kpi_row("花费", cost_kpis)
+    # ---- 付费（验证付费意愿：点了几个人、付了几个人）----
+    pay = pay or {}
+    payments = snap.get("payments", [])
+    clicks = [c for c in snap.get("pay_clicks", []) if c["at"] >= now - DAYS * day]
+    paid_set = {p["email"] for p in payments}
+    clickers = {c["email"] for c in clicks}
+    pay_kpis = [
+        (len(paid_set), "付费人数（累计）", "", "#pay"),
+        (len(payments), "付费次数（累计）", "", "#pay"),
+        (len(clickers), f"{DAYS} 天点了付费的人", "", "#pay"),
+        (f"{len(clickers & paid_set) / len(clickers) * 100:.0f}%" if clickers else "—", "点了之后付了", "", "#pay"),
+    ]
+    kpi_html = (kpi_row("待处理", todo_kpis) + kpi_row("用户", user_kpis) + kpi_row("花费", cost_kpis)
+                + (kpi_row("付费", pay_kpis) if pay.get("on") or payments or clicks else ""))
     n_todo = len(pending_reqs) + len(snap["waitlist"])
 
     # 图表算 CHART_DAYS 天（交互图可切范围）；服务端兜底图（脚本没加载出来时看的）只画最后 DAYS 天
@@ -1003,6 +1017,41 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
                   f'24 小时已发 {mail["sent"]}/{mail["limit"]}{"（已满，顺延）" if full and mail["pending"] else ""}'
                   f'{" · 放弃 " + str(mail["failed"]) if mail["failed"] else ""}</span>')
 
+    # 付费卡片：开通表单（邮箱或 Stripe 上的参考号）+ 点了付费的人 + 已开通记录
+    ref = pay.get("ref") or (lambda e: "")
+    by_clicker: dict[str, list] = {}
+    for c in snap.get("pay_clicks", []):
+        r = by_clicker.setdefault(c["email"], [0, 0.0])
+        r[0] += 1; r[1] = max(r[1], c["at"])
+    credit_default = pay.get("credit_usd") or 0
+    pay_form = (f'<form class="inl" method="post" action="/_gw/admin/pay" style="margin-bottom:12px">{ret}'
+                '<input name="who" required placeholder="邮箱或参考号 jl-…" style="width:230px" aria-label="邮箱或参考号">'
+                f'<input class="usd" name="usd" type="number" step="0.5" min="0.5" max="100" value="{credit_default:g}" '
+                'aria-label="美元"><button class="tbtn go">确认收款并开通</button></form>')
+    click_rows, click_pg = paged(sorted(by_clicker.items(), key=lambda kv: -kv[1][1]), "pk", "pay")
+    clicks_html = ('<table><tr><th>谁</th><th>参考号</th><th class="n">点了几次</th><th>最近一次</th><th>状态</th><th></th></tr>'
+                   + "".join(
+                       f'<tr><td>{_e(mask(e))}</td><td class="dim">{_e(ref(e))}</td><td class="n">{v[0]}</td>'
+                       f'<td class="dim">{_t(v[1], tz)}</td><td>'
+                       + ('<span class="pill ok">已付</span>' if e in paid_set else '<span class="pill">未付</span>')
+                       + '</td><td>' + ('' if e in paid_set else
+                                        f'<form class="inl" method="post" action="/_gw/admin/pay">{ret}'
+                                        f'<input type="hidden" name="who" value="{_e(e)}">'
+                                        '<button class="tbtn go">开通</button></form>') + '</td></tr>'
+                       for e, v in click_rows) + '</table>' + click_pg
+                   if by_clicker else '<p class="empty">还没有人点过付费</p>')
+    paid_rows, paid_pg = paged(payments, "pp", "pay")
+    paid_html = ('<table><tr><th>时间</th><th>谁</th><th class="n">额度</th><th>备注</th></tr>' + "".join(
+        f'<tr><td class="dim">{_t(p["at"], tz)}</td><td>{_e(mask(p["email"]))}</td>'
+        f'<td class="n">${p["credit_usd"]:g}</td><td class="dim">{_e(p["note"])}</td></tr>'
+        for p in paid_rows) + '</table>' + paid_pg if payments else '<p class="empty">还没有付费记录</p>')
+    pay_state = (f'付费入口已开启：{_e(pay.get("price"))} 一次 · 开通加 ${credit_default:g} 额度'
+                 if pay.get("on") else '付费入口未开启（配 PAY_URL / PAY_PRICE / PAY_CREDIT_USD 后才在应用里出现）')
+    pay_html = (f'<p class="foot" style="margin:0 0 10px">{pay_state} · 收到 Stripe 的付款通知后，按邮箱或付款记录里的参考号'
+                f'（client_reference_id）开通；开通会加额度并发信</p>{pay_form}'
+                f'<div class="grid2" style="margin-bottom:0"><div><h3 class="sub">点了付费</h3>{clicks_html}</div>'
+                f'<div><h3 class="sub">已开通</h3>{paid_html}</div></div>')
+
     body = f"""<div class="adm">
 <header><a href="/"><img src="{pages.LOGO}" alt=""></a><h1>后台</h1>{queued}<span class="sp"></span>{search}
 <span class="when">{_t(now, tz, "%Y-%m-%d %H:%M")} {_e(tz_name)}</span>
@@ -1014,6 +1063,7 @@ def render(snap: dict, *, low_usd: float, tz_name: str, privacy_version: str, fl
 {kpi_html}
 
 <section id="todo"><h3 class="sec">待处理 <small>额度申请 · 被拦的登录 · 待登录的邀请 · 反馈</small></h3>
+<div class="card" id="pay"><h2>付费 <small>验证付费意愿 · 点了没付 ≠ 没人点</small></h2>{pay_html}</div>
 <div class="card" id="requests"><h2>额度申请 <small>用户在应用里写的用途与反馈 · 批准即发额度并邮件通知 · 勾选可批量，Shift 连选</small></h2>{req_html}</div>
 <div class="card" id="waitlist"><h2>被拦的登录 <small>邀请会给对方发邮件（排队慢慢发）· 勾选可批量，Shift 连选</small></h2>{wl_html}</div>
 <div class="card" id="invites"><h2>邀请 <small>已邀请、还没登录的人</small></h2>{invite_form}{pend_html}</div>

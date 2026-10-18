@@ -83,6 +83,13 @@ CREATE TABLE IF NOT EXISTS grants (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL, amount_usd REAL NOT NULL, reason TEXT NOT NULL, at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS pay_clicks (            -- 应用里点了「付费续用」（验证付费意愿：点了没付 ≠ 没人点）
+  id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payments (              -- 管理员确认收到款（Stripe）后在后台开通的记录
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL, credit_usd REAL NOT NULL, note TEXT NOT NULL, at REAL NOT NULL
+);
 """
 
 MAINTENANCE_KEY = "maintenance"     # kv：维护模式（切流时打开）；值是 {"since": 时间, "note": 说明}
@@ -309,6 +316,18 @@ class Store:
         with self.lock:
             self._grant(email, amount, reason)
 
+    # ---------- 付费（验证阶段：Stripe 付款链接 + 管理员手动开通） ----------
+
+    def note_pay_click(self, email: str) -> None:
+        self.db.execute("INSERT INTO pay_clicks (email, at) VALUES (?,?)", (email.lower(), time.time()))
+
+    def record_payment(self, email: str, credit_usd: float, note: str) -> None:
+        """收到款：记一笔付费，同时加额度（额度流水里 reason = paid）。"""
+        with self.lock:
+            self.db.execute("INSERT INTO payments (email, credit_usd, note, at) VALUES (?,?,?,?)",
+                            (email.lower(), credit_usd, note[:200], time.time()))
+            self._grant(email, credit_usd, "paid")
+
     def charge(self, email: str, model: str, prompt: int, completion: int, cost: float,
                low_at: float | None = None, feature: str | None = None, latency_ms: int | None = None,
                cached: int | None = None, note: str | None = None) -> bool:
@@ -421,7 +440,9 @@ class Store:
             "geo": q("SELECT email, ip, country, country_name, region, city, lat, lon, at FROM geo"),
             "sources": q("SELECT email, ref, utm_source, utm_medium, utm_campaign, at FROM sources"),
             "grants": q("SELECT email, amount_usd, reason, at FROM grants ORDER BY id DESC LIMIT 2000"),
-            "openai_bill": self.get_kv("openai_bill"),           # 计量服务定期拉的 OpenAI 账单（JSON），成本对账用
+            "openai_bill": self.get_kv("openai_bill"),
+            "pay_clicks": q("SELECT email, at FROM pay_clicks WHERE at >= ? ORDER BY id", since),
+            "payments": q("SELECT email, credit_usd, note, at FROM payments ORDER BY id DESC"),           # 计量服务定期拉的 OpenAI 账单（JSON），成本对账用
         }
 
     # ---------- 发信队列 ----------
@@ -577,12 +598,15 @@ class Store:
                 "location": q("SELECT ip, country, region, city, at FROM geo WHERE email=?"),
                 "source": q("SELECT ref, utm_source, utm_medium, utm_campaign, at FROM sources WHERE email=?"),
                 "mail": q("SELECT kind, status, created_at, sent_at FROM mail_queue WHERE to_email=? ORDER BY id"),
-                "active_days": [r["day"] for r in q("SELECT day FROM active_days WHERE email=? ORDER BY day")]}
+                "active_days": [r["day"] for r in q("SELECT day FROM active_days WHERE email=? ORDER BY day")],
+                "pay_clicks": [r["at"] for r in q("SELECT at FROM pay_clicks WHERE email=? ORDER BY id")],
+                "payments": q("SELECT credit_usd, note, at FROM payments WHERE email=? ORDER BY id")}
 
     def delete_user(self, email: str) -> None:
         """彻底删除：账户、邀请、额度流水、用量、反馈一并删掉。机器与卷由调用方先销毁。"""
         e = email.lower()
         with self.lock:
-            for t in ("usage", "ai_errors", "events", "active_days", "credit_requests", "grants", "feedback", "feedback_images", "invites", "waitlist", "geo", "sources", "users"):
+            for t in ("usage", "ai_errors", "events", "active_days", "credit_requests", "grants", "feedback", "feedback_images", "invites", "waitlist", "geo", "sources",
+                      "pay_clicks", "payments", "users"):
                 self.db.execute(f"DELETE FROM {t} WHERE email=?", (e,))
             self.db.execute("DELETE FROM mail_queue WHERE to_email=?", (e,))

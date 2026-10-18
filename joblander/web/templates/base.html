@@ -116,6 +116,15 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
   </div>
 </dialog>
 <script>
+// 付费续用：先记一笔「点了」（网关后台看付费意愿），同时打开 Stripe 付款页（同步打开，免得被拦成弹窗）
+function payLabel(p){
+  return {{ _('付费续用（{p}，加 ${c} 额度）')|jsq }}.replace('{p}', p.price).replace('{c}', p.credit_usd);
+}
+function jlPay(p){
+  try { fetch('/_gw/pay-click', {method: 'POST', keepalive: true}); } catch (e) {}
+  window.open(p.url, '_blank', 'noopener');
+  toast({{ _('付款后我们会尽快开通（一般 12 小时内），开通后发邮件告诉你')|jsq }});
+}
 async function sendCreditReq(btn){
   const msg = gv('cr-text').trim();
   if (msg.length < 10) { toast({{ _('多写几句吧（至少 10 个字）')|jsq }}); return; }
@@ -254,11 +263,21 @@ jlMe.then(me => {
     const bar = document.createElement('div');
     bar.className = 'sentinel warn';
     bar.style.margin = '0 0 12px';
-    bar.innerHTML = me.request && me.request.status === 'pending'
-      ? {{ _('AI 额度已用完——生成类功能暂停。额度申请已提交，批准后会发邮件告诉你。')|jsq }}
-      : {{ _('AI 额度已用完——生成类功能暂停。')|jsq }} + ' <a href="#">' + {{ _('申请更多额度')|jsq }} + '</a>';
-    const a = bar.querySelector('a');
-    if (a) a.onclick = e => { e.preventDefault(); dlg('dlg-credit'); };
+    bar.append({{ _('AI 额度已用完——生成类功能暂停。')|jsq }} + ' ');
+    if (me.pay) {                                              // 付费续用（开着才有）放在前面
+      const p = document.createElement('a');
+      p.href = '#'; p.textContent = payLabel(me.pay);
+      p.onclick = e => { e.preventDefault(); jlPay(me.pay); };
+      bar.append(p, ' · ');
+    }
+    if (me.request && me.request.status === 'pending') {
+      bar.append({{ _('额度申请已提交，批准后会发邮件告诉你。')|jsq }});
+    } else {
+      const a = document.createElement('a');
+      a.href = '#'; a.textContent = me.pay ? {{ _('或申请免费额度')|jsq }} : {{ _('申请更多额度')|jsq }};
+      a.onclick = e => { e.preventDefault(); dlg('dlg-credit'); };
+      bar.append(a);
+    }
     document.querySelector('.main').prepend(bar);
   }
 });

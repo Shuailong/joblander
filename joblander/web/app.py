@@ -318,6 +318,10 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         route = getattr(request.scope.get("route"), "path", None)
         if resp.status_code < 400:
             telemetry.record(request.method, route)
+            if (route and not route.startswith(telemetry.SKIP_PREFIX)
+                    and f"{request.method} {route}" not in telemetry.SKIP):
+                from joblander import activity
+                activity.note(cfg)                       # 最近一次自己打开：夜扫 / 周报只给来过的人跑
         telemetry.behavior(request.method, route, resp.status_code, (_time.monotonic() - t0) * 1000)
         return resp
 

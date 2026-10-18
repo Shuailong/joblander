@@ -1546,3 +1546,58 @@ def test_admin_translation_stays_linear_on_long_unbroken_text():
     out = admin_en.translate(page)
     assert _time.time() - t0 < 3
     assert '"Signed up"' in out and "Invited a•••b@x.com; email queued" in out
+
+
+# ---------- 付费续用（验证付费意愿） ----------
+
+def test_pay_flow_click_activate_mail_export_delete(store, monkeypatch):
+    import re
+    from gw.web import make_pay_ref
+    queued = []
+    monkeypatch.setattr(Store, "enqueue_mail", lambda self, to, kind, lang, ctx=None: queued.append((to, kind, ctx)) or 1)
+    monkeypatch.setattr(SETTINGS, "resend_api_key", "re_x")
+    monkeypatch.setattr(SETTINGS, "mail_from", "joblander <hi@x.com>")
+    store.create("boss@x.com", 2.0)
+    store.create("a@x.com", 2.0)
+    store.charge("a@x.com", "m-pro", 0, 0, 2.0)
+    u = _client(store, _fly([]), _upstream([]), "a@x.com")
+    assert "pay" not in u.get("/_gw/me").json()                       # 没配就不出现
+    monkeypatch.setattr(SETTINGS, "pay_url", "https://buy.stripe.com/test_123")
+    monkeypatch.setattr(SETTINGS, "pay_price", "$9")
+    assert "pay" not in u.get("/_gw/me").json()                       # 三个都配了才出现
+    monkeypatch.setattr(SETTINGS, "pay_credit_usd", 10.0)
+    pay = u.get("/_gw/me").json()["pay"]
+    ref = make_pay_ref("s", "a@x.com")
+    assert pay == {"url": f"https://buy.stripe.com/test_123?client_reference_id={ref}", "price": "$9", "credit_usd": 10.0}
+    assert "a@x.com" not in pay["url"] and re.fullmatch(r"jl-[0-9a-f]{12}", ref)   # 邮箱不进网址
+    ok = {"Origin": "https://app.test"}
+    assert u.post("/_gw/pay-click", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert u.post("/_gw/pay-click", headers=ok).json() == {"ok": True}
+    assert u.post("/_gw/admin/pay", data={"who": "a@x.com"}, headers=ok).status_code == 404   # 只给管理员
+
+    boss = _client(store, _fly([]), _upstream([]), "boss@x.com")
+    page = boss.get("/_gw/admin").text
+    assert 'id="pay"' in page and ref in page and "未付" in page and "付费入口已开启" in page
+    r = boss.post("/_gw/admin/pay", data={"who": ref}, headers=ok, follow_redirects=True)   # 按 Stripe 上的参考号开通
+    assert "已开通 a•••@x.com：加 $10" in r.text
+    assert store.get("a@x.com").balance_usd == pytest.approx(10.0)
+    assert queued[-1][:2] == ("a@x.com", "paid") and queued[-1][2]["amount"] == "10"
+    boss.post("/_gw/admin/pay", data={"who": "nobody@x.com"}, headers=ok)
+    assert store.get("a@x.com").balance_usd == pytest.approx(10.0)
+    page = boss.get("/_gw/admin").text
+    assert "已付" in page and "Stripe · $9" in page
+    en = boss.get("/_gw/admin?lang=en").text
+    assert not re.findall(r"[㐀-鿿]+", re.sub(r'<td class="fb">.*?</td>', "", en, flags=re.S))
+
+    ex = store.export("a@x.com")
+    assert len(ex["pay_clicks"]) == 1 and ex["payments"][0]["credit_usd"] == 10.0
+    store.delete_user("a@x.com")
+    assert store.db.execute("SELECT COUNT(*) FROM payments").fetchone()[0] == 0
+    assert store.db.execute("SELECT COUNT(*) FROM pay_clicks").fetchone()[0] == 0
+
+
+def test_paid_mail_renders_both_languages():
+    from gw.notify import render_user
+    for lg, word in (("zh", "付款已收到"), ("en", "Payment received")):
+        subject, body = render_user("paid", lg, email="a@x.com", amount="10", balance="10.00")
+        assert word in subject and "$10" in body and "a@x.com" in body
