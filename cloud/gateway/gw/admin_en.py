@@ -215,7 +215,8 @@ COUNTRIES = {
 }
 
 _RULES = [(re.compile(p), r) for p, r in RULES]
-_PHRASES = sorted(PHRASES.items(), key=lambda kv: -len(kv[0]))
+# 撇号一律用 ’：有些文案在脚本的单引号字符串里（如地图的 msg('…')），直撇号会把整段脚本弄成语法错误
+_PHRASES = sorted(((zh, en.replace("'", "’")) for zh, en in PHRASES.items()), key=lambda kv: -len(kv[0]))
 _USER = re.compile(r'<td class="fb">.*?</td>', re.S)       # 用户写的内容：原样保留
 
 

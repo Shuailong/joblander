@@ -1417,7 +1417,14 @@ def test_admin_follows_admin_language(store):
     assert "截图里这个按钮点不动" in en and "希望多给点额度" in en                                          # 用户写的反馈不翻
     left = re.sub(r'<td class="fb">.*?</td>', "", en, flags=re.S)
     assert not re.findall(r"[㐀-鿿]+", left), sorted(set(re.findall(r"[^<>\"'\n]*[㐀-鿿][^<>\"'\n]*", left)))
-    assert "User growth" in boss.get("/_gw/admin").text                         # 记住了：下次不带参数也是英文
+    import shutil, subprocess, tempfile
+    if shutil.which("node"):                     # 翻过的脚本还得是合法 JS（地图曾因英文里的直撇号整段不跑）
+        for i, js in enumerate(re.findall(r"<script>(.*?)</script>", en, flags=re.S)):
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+                f.write(js)
+            r = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
+            assert r.returncode == 0, (i, r.stderr[-400:])
+    assert "User growth" in boss.get("/_gw/admin").text                        # 记住了：下次不带参数也是英文
     assert "用户增长" in boss.get("/_gw/admin?lang=zh").text
 
 
