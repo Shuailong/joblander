@@ -179,7 +179,8 @@ resource "google_cloud_run_v2_service" "meter" {
           TAVILY_API_KEY     = "tavily-api-key"
           MODEL_PRICES       = "model-prices"
           JOBLANDER_LOG_SALT = "log-salt"
-          RESEND_API_KEY     = "resend-api-key" # 预算 70% / 90% / 100% 与 OpenAI 失败的告警邮件
+          RESEND_API_KEY     = "resend-api-key"   # 预算 70% / 90% / 100% 与 OpenAI 失败的告警邮件
+          OPENAI_ADMIN_KEY   = "openai-admin-key" # 只读：每 6 小时拉 OpenAI 账单，后台成本对账
         }
         content {
           name = env.key
