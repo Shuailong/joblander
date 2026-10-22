@@ -1658,3 +1658,29 @@ def test_account_page_lists_credit_history_without_internal_reasons(store):
     c.cookies.set("jl_lang", "en")
     en = c.get("/_gw/account").text
     assert "Credit history" in en and "Paid top-up" in en and "boss@x.com" not in en
+
+
+def test_slow_engine_gets_a_friendly_warming_page_for_navigations(store, monkeypatch):
+    """引擎冷启动（一时没回）：浏览器整页打开先给唤醒页（纸飞机 + 鼓励的话），页面带 x-jl-wait 再请求时照常等；
+    接口请求、引擎回得快的时候都不受影响。"""
+    import asyncio
+    seen = []
+
+    async def handler(req: httpx.Request):
+        seen.append(dict(req.headers))
+        if req.url.path == "/slow":
+            await asyncio.sleep(0.6)
+        return httpx.Response(200, text="<html>engine page</html>", headers={"content-type": "text/html"})
+    monkeypatch.setattr(SETTINGS, "warm_wait_s", 0.2)
+    store.create("a@x.com", 2.0)
+    store.set_status("a@x.com", "ready", machine_id="m1")
+    c = _client(store, _fly([]), httpx.AsyncClient(transport=httpx.MockTransport(handler)), "a@x.com")
+    nav = {"sec-fetch-mode": "navigate", "accept": "text/html,application/xhtml+xml"}
+    r = c.get("/slow", headers=nav)
+    assert "正在唤醒你的作战室" in r.text and "x-jl-wait" in r.text and r.headers["cache-control"] == "no-store"
+    assert "engine page" in c.get("/slow", headers={**nav, "x-jl-wait": "1"}).text      # 唤醒页自己再请求：等到底
+    assert "engine page" in c.get("/slow").text                                        # 不是整页导航：照常等
+    assert "engine page" in c.get("/fast", headers=nav).text                           # 引擎回得快：直接给
+    assert all("x-jl-wait" not in h for h in seen)                                     # 这个头不往引擎带
+    c.cookies.set("jl_lang", "en")
+    assert "Waking up your War Room" in c.get("/slow", headers=nav).text

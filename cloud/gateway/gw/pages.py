@@ -387,6 +387,84 @@ WAIT_TEXT = {
 }
 
 
+# ---------- 唤醒等待页：引擎闲置缩到零后第一次打开（冷启动几秒），先给一句鼓励，就绪自动进 ----------
+
+WARM_TEXT = {
+ "zh": dict(page="马上就好 · joblander", title="正在唤醒你的作战室", sub="通常几秒钟就好",
+   landed="好了，欢迎回来 ✈️", slow="比平时慢了一点……再等等，或者刷新一下试试。",
+   quips=["找工作是一场长跑，你已经在路上了。", "每一份投递，都在把下一个 offer 拉近一点。",
+          "被拒不代表你不够好，只是还没遇到对的那一家。", "今天也辛苦了，喝口水，伸个懒腰。",
+          "你的经验是真的，你的价值也是。", "慢一点没关系，方向对就行。", "好机会常常比预期晚一点到。",
+          "你不是一个人在找。", "先把今天最重要的一件事做完就好。", "面试官也在找对的人——那个人可能就是你。"]),
+ "en": dict(page="Almost there · joblander", title="Waking up your War Room", sub="This usually takes a few seconds",
+   landed="All set — welcome back ✈️", slow="Taking a little longer than usual… hang on, or try refreshing.",
+   quips=["Job hunting is a marathon, and you're already running it.", "Every application brings the next offer a little closer.",
+          "A rejection doesn't mean you're not good enough — just not the right fit yet.",
+          "You've worked hard today. Grab some water and stretch.", "Your experience is real, and so is your value.",
+          "Slow is fine, as long as you're heading the right way.", "Good opportunities often arrive a little later than expected.",
+          "You're not searching alone.", "Just finish the one thing that matters most today.",
+          "Interviewers are looking for the right person too — it might be you."]),
+}
+
+WARM_CSS = """
+.sub{color:var(--ink-3);font-size:13.5px;margin-top:2px}
+.quip{margin:22px auto 0;max-width:420px;min-height:52px;font-size:16px;line-height:1.6;color:var(--ink-2)}
+.dots{display:inline-flex;gap:5px;margin-left:6px;vertical-align:middle}
+.dots i{width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.3;animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{40%{opacity:1;transform:translateY(-2px)}}
+@media (prefers-reduced-motion: reduce){.dots i{animation:none;opacity:.6}}
+"""
+
+WARM_JS = """
+const quips = QUIPS;
+let qi = Math.floor(Math.random() * quips.length);
+const q = document.getElementById('quip');
+q.textContent = quips[qi];
+setInterval(() => { q.style.opacity = 0;
+  setTimeout(() => { qi = (qi + 1) % quips.length; q.textContent = quips[qi]; q.style.opacity = 1; }, 400); }, 3600);
+const t0 = Date.now();
+async function wake(){
+  try {
+    const r = await fetch(location.href, {cache: 'no-store', credentials: 'same-origin', headers: {'x-jl-wait': '1'}});
+    if (r.ok || r.status < 500) {
+      document.getElementById('title').textContent = LANDED;
+      setTimeout(() => location.replace(location.href), 350);
+      return;
+    }
+  } catch (e) {}
+  if (Date.now() - t0 > 40000) document.getElementById('sub').textContent = SLOW;
+  setTimeout(wake, 2000);
+}
+wake();
+"""
+
+
+def warming(lang: str = "zh") -> HTMLResponse:
+    """引擎还没醒：先给这一页（纸飞机 + 一句鼓励的话），页面自己去叫醒引擎，好了就自动刷新进去。"""
+    import json as _json
+    t = WARM_TEXT["en" if lang == "en" else "zh"]
+    js = (f"const QUIPS = {_json.dumps(t['quips'], ensure_ascii=False)};"
+          f"const LANDED = {_json.dumps(t['landed'], ensure_ascii=False)};"
+          f"const SLOW = {_json.dumps(t['slow'], ensure_ascii=False)};" + WARM_JS)
+    plane = _PATHS["plane"].split("/>", 1)[1]
+    body = f"""<div class="stage">
+<div class="scene" aria-hidden="true">
+  <span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span>
+  <div class="runway"></div><span class="puff"></span>
+  <span class="plane"><svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor" fill-opacity=".18" stroke="currentColor"
+    stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{plane}</svg></span>
+</div>
+<h1 id="title">{t['title']}<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h1>
+<div class="sub" id="sub">{t['sub']}</div>
+<div class="quip" id="quip" aria-live="polite">{t['quips'][0]}</div>
+<noscript><meta http-equiv="refresh" content="3"></noscript>
+</div><script>{js}</script>"""
+    resp = _doc(t["page"], body, WAIT_CSS + WARM_CSS, lang=lang)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 def waiting(first_time: bool, lang: str = "zh", back: bool = False) -> HTMLResponse:
     import json as _json
     t = WAIT_TEXT["en" if lang == "en" else "zh"]

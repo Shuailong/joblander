@@ -39,7 +39,7 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
        "trailer", "transfer-encoding", "upgrade", "host", "cookie", "content-length",
        "x-joblander-gateway", "x-joblander-set-lang", "x-joblander-country",
        "x-joblander-tenant-token", "x-serverless-authorization",   # 只能由网关自己填，客户端带来的一律丢
-       "x-joblander-analytics"}
+       "x-joblander-analytics", "x-jl-wait"}
 
 
 @dataclass
@@ -77,6 +77,7 @@ class Settings:
     pay_url: str = ""            # https://buy.stripe.com/…（会附上 client_reference_id，后台按它对人）
     pay_price: str = ""          # 显示给用户的价格，如 "$9"
     pay_credit_usd: float = 0.0  # 管理员确认收款后，开通时加多少额度
+    warm_wait_s: float = 1.2     # 打开页面时引擎多久没回就先给唤醒页（冷启动几秒）；0 = 不给，一直等
 
     def pay_on(self) -> bool:
         return self.pay_url.startswith("https://") and bool(self.pay_price) and self.pay_credit_usd > 0
@@ -1090,11 +1091,11 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         except Exception:                                       # noqa: BLE001  叫不醒就按连不上处理
             pass
         body_bytes = await request.body()                       # 先读出来：连不上要叫醒后重发一次
-        req = http.build_request(request.method, url, params=request.query_params,
-                                 headers=headers, content=body_bytes)
-        try:
+
+        async def send() -> httpx.Response:
             try:
-                resp = await http.send(req, stream=True)
+                return await http.send(http.build_request(request.method, url, params=request.query_params,
+                                                          headers=headers, content=body_bytes), stream=True)
             except httpx.ConnectError:
                 try:
                     woke = await sleeper.recover(user)
@@ -1102,8 +1103,23 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                     woke = False
                 if not woke:                                    # 不是在睡：真连不上
                     raise
-                resp = await http.send(http.build_request(request.method, url, params=request.query_params,
+                return await http.send(http.build_request(request.method, url, params=request.query_params,
                                                           headers=headers, content=body_bytes), stream=True)
+        task = asyncio.ensure_future(send())
+        # 打开页面（浏览器整页导航）而引擎一时没回：多半是闲置缩到零后在冷启动。先给唤醒页（纸飞机 + 一句鼓励），
+        # 页面自己再请求一次、好了就刷新进去；这一个请求照常跑完（顺带把引擎叫醒），结果丢掉
+        if (settings.warm_wait_s > 0 and request.method == "GET" and not request.headers.get("x-jl-wait")
+                and request.headers.get("sec-fetch-mode") == "navigate"
+                and "text/html" in (request.headers.get("accept") or "")):
+            done, _ = await asyncio.wait({task}, timeout=settings.warm_wait_s)
+            if not done:
+                def discard(t: asyncio.Task) -> None:
+                    if not t.cancelled() and t.exception() is None:
+                        asyncio.ensure_future(t.result().aclose())
+                task.add_done_callback(discard)
+                return pages.warming(lang(request))
+        try:
+            resp = await task
         except httpx.HTTPError:
             lg = lang(request)
             return _page(pages.msg("unreachable_t", lg), pages.msg("unreachable", lg), refresh=5, lang=lg)
