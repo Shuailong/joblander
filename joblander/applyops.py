@@ -64,32 +64,43 @@ def list_pending(cfg) -> list[dict[str, Any]]:
     import copy
     from datetime import datetime
 
+    from joblander.storage.cloudpath import read_texts
     from joblander.tenancy import tenant_id
     tid = tenant_id()
     out = []
     seen: set[tuple[str, str]] = set()
+    listed = []                                             # (目录, 文件, stat)
     for d in ("11-shadow", "12-intake"):
         base = cfg.workspace_dir / d
         if not base.exists():
             continue
         for f in sorted(base.glob("*.json"), reverse=True):
             try:
-                st = f.stat()
-                key = (tid, str(f))
-                seen.add(key)
-                hit = _PENDING_CACHE.get(key)
-                if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-                    data = copy.deepcopy(hit[2])
-                else:
-                    data = json.loads(f.read_text(encoding="utf-8"))
-                    _PENDING_CACHE[key] = (st.st_mtime_ns, st.st_size, copy.deepcopy(data))
-            except Exception:
+                listed.append((d, f, f.stat()))
+            except OSError:
                 continue
-            if data.get("approved") is None:
-                data["_file"] = str(f)
-                data["_dir"] = d
-                data["_created"] = datetime.fromtimestamp(st.st_mtime, SGT).strftime("%m-%d %H:%M")
-                out.append(data)
+
+    def fresh(f, st) -> bool:
+        hit = _PENDING_CACHE.get((tid, str(f)))
+        return bool(hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size)
+    # 缓存没命中的（进程刚起、或文件改过）一次批量读：云端逐个读是每个文件一个数据库事务——
+    # 168 条待批时，新实例上第一次打开首页要多等两秒多
+    miss = [(f, st) for _, f, st in listed if not fresh(f, st)]
+    for (f, st), text in zip(miss, read_texts([f for f, _ in miss])):
+        try:
+            _PENDING_CACHE[(tid, str(f))] = (st.st_mtime_ns, st.st_size, json.loads(text))
+        except (TypeError, ValueError):
+            continue                                        # 读不到 / 不是合法 JSON：跳过
+    for d, f, st in listed:
+        seen.add((tid, str(f)))
+        if not fresh(f, st):
+            continue
+        data = copy.deepcopy(_PENDING_CACHE[(tid, str(f))][2])
+        if data.get("approved") is None:
+            data["_file"] = str(f)
+            data["_dir"] = d
+            data["_created"] = datetime.fromtimestamp(st.st_mtime, SGT).strftime("%m-%d %H:%M")
+            out.append(data)
     for k in [k for k in _PENDING_CACHE if k[0] == tid and k not in seen]:   # 已归档 / 删掉的不留
         _PENDING_CACHE.pop(k, None)
     return out

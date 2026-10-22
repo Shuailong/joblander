@@ -46,7 +46,7 @@ class EventLog:
                 if line:
                     yield json.loads(line)
 
-    def iter_reversed(self, chunk: int = 64 * 1024) -> Iterator[dict[str, Any]]:
+    def iter_reversed(self, chunk: int = 64 * 1024, contains: bytes | None = None) -> Iterator[dict[str, Any]]:
         """从文件尾往回读，逐条 yield（新→旧）。
 
         日志只增不减。此前「取最近 N 条」「找最后一条某类事件」都是
@@ -67,21 +67,46 @@ class EventLog:
                 buf = parts.pop(0)          # 首段可能是半行，留给下一轮拼
                 for raw in reversed(parts):
                     raw = raw.strip()
-                    if raw:
+                    if raw and (contains is None or contains in raw):
                         try:
                             yield json.loads(raw.decode("utf-8"))
                         except Exception:
                             continue
             raw = buf.strip()
-            if raw:
+            if raw and (contains is None or contains in raw):
                 try:
                     yield json.loads(raw.decode("utf-8"))
                 except Exception:
                     pass
 
     def last(self, kind: str) -> dict[str, Any] | None:
-        """最后一条某类事件；命中即停，不读整份日志。"""
-        return next((e for e in self.iter_reversed() if e.get("kind") == kind), None)
+        """最后一条某类事件；命中即停。没有这类事件时要扫完整份日志——先按字节找事件名，
+        不含它的行不做 JSON 解析（新机会页每次找三类，有的账户从来不会有，比如非新加坡用户的 MCF）。"""
+        needle = json.dumps(kind, ensure_ascii=False).encode("utf-8")
+        return next((e for e in self.iter_reversed(contains=needle) if e.get("kind") == kind), None)
+
+    def last_many(self, kinds: list[str]) -> dict[str, dict[str, Any] | None]:
+        """几类事件各自的最后一条，只读一遍日志（云端每读一遍都是把整份日志从数据库取回来解密）。"""
+        want = set(kinds)
+        out: dict[str, dict[str, Any] | None] = {k: None for k in kinds}
+        if not self.path.exists():
+            return out
+        needles = [json.dumps(k, ensure_ascii=False).encode("utf-8") for k in kinds]
+        data = self.path.read_bytes()
+        for raw in reversed(data.split(b"\n")):
+            if not want:
+                break
+            if not any(n in raw for n in needles):
+                continue
+            try:
+                e = json.loads(raw.decode("utf-8"))
+            except Exception:
+                continue
+            k = e.get("kind")
+            if k in want:
+                out[k] = e
+                want.discard(k)
+        return out
 
     def tail(self, n: int) -> list[dict[str, Any]]:
         out = []

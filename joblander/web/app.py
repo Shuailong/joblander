@@ -692,9 +692,9 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                 state = json.loads(sp.read_text(encoding="utf-8"))
             except Exception:
                 state = {}
-        mcf_last = _log().last("sourcing.mcf_run")   # 倒序早停，不再读整份日志
-        li_last = _log().last("sourcing.linkedin_run")
-        tg_last = _log().last("sourcing.targets_run")
+        runs = _log().last_many(["sourcing.mcf_run", "sourcing.linkedin_run", "sourcing.targets_run"])  # 只读一遍日志
+        mcf_last, li_last, tg_last = (runs["sourcing.mcf_run"], runs["sourcing.linkedin_run"],
+                                      runs["sourcing.targets_run"])
         bankp = cfg.workspace_dir / "03-materials" / "achievement-bank.md"
         bank = {"exists": bankp.exists(),
                 "kb": round(bankp.stat().st_size / 1024) if bankp.exists() else 0,

@@ -192,3 +192,18 @@ def test_command_center_reads_company_timelines_in_one_batch(tmp_path):
     assert sorted(all_local_entries(cfg)) == ["Acme", "Beta"]
     ev = today_battle_events(cfg, "2026-10-22")
     assert [(e["company"], e["title"]) for e in ev] == [("Acme", "R1")]
+
+
+def test_eventlog_last_many_single_pass_and_byte_prefilter(tmp_path):
+    """新机会页一次找三类事件：只读一遍日志；正文里提到事件名的别的事件不算数。"""
+    import json
+    from joblander.eventlog import EventLog
+    log = EventLog(tmp_path / "event-log.jsonl")
+    log.append("sourcing.linkedin_run", "s", {"n": 1})
+    log.append("job.note", "s", {"text": "mentions sourcing.mcf_run"})
+    log.append("sourcing.linkedin_run", "s", {"n": 2})
+    got = log.last_many(["sourcing.mcf_run", "sourcing.linkedin_run", "sourcing.targets_run"])
+    assert got["sourcing.mcf_run"] is None and got["sourcing.targets_run"] is None
+    assert got["sourcing.linkedin_run"]["payload"] == {"n": 2}
+    assert log.last("sourcing.mcf_run") is None and log.last("sourcing.linkedin_run")["payload"] == {"n": 2}
+    assert EventLog(tmp_path / "none.jsonl").last_many(["x"]) == {"x": None}
