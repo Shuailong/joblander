@@ -1684,3 +1684,34 @@ def test_slow_engine_gets_a_friendly_warming_page_for_navigations(store, monkeyp
     assert all("x-jl-wait" not in h for h in seen)                                     # 这个头不往引擎带
     c.cookies.set("jl_lang", "en")
     assert "Waking up your War Room" in c.get("/slow", headers=nav).text
+
+
+def test_cron_sends_queued_mail_inside_the_request(store, monkeypatch):
+    """网关不常占 CPU 时，发信靠 Cloud Scheduler 每分钟调 /_gw/cron：请求挂着把队列发完再返回。"""
+    mails = []
+
+    async def fake_post(self, url, **kw):
+        mails.append(kw["json"])
+        return httpx.Response(200)
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    s = Settings(**{**SETTINGS.__dict__, "digest_at": "", "mail_gap_s": 0, "resend_api_key": "re_x",
+                    "mail_from": "joblander <hi@x.com>", "feedback_to": "boss@x.com"})
+    store.create("a@x.com", 2.0)
+    for i in range(3):
+        store.enqueue_mail("a@x.com", "credit_granted", "en", {"amount": "1", "balance": "3.00"})
+    c = TestClient(create_web_app(s, store, _fly([]), _upstream([])), base_url="https://app.test")
+    with c:
+        r = c.post("/_gw/cron")
+    assert r.json() == {"ok": True, "pending": 0} and len(mails) == 3
+
+
+def test_client_ip_behind_lb_or_direct(monkeypatch):
+    from gw.geo import client_ip
+
+    class R:
+        client = None
+        headers = {"x-forwarded-for": "6.6.6.6, 1.2.3.4, 34.1.1.1"}
+    monkeypatch.setenv("GW_MODE", "gcp")
+    assert client_ip(R()) == "1.2.3.4"                      # 负载均衡：倒数第二段
+    monkeypatch.setenv("GW_BEHIND_LB", "0")
+    assert client_ip(R()) == "34.1.1.1"                     # 直连 Cloud Run：最后一段

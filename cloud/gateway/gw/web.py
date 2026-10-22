@@ -341,22 +341,51 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
 
     app.state.send_digest = send_digest
 
-    async def digest_loop() -> None:
+    def digest_on() -> bool:
+        return bool(settings.digest_at and settings.resend_api_key and settings.feedback_to)
+
+    async def digest_check() -> None:
+        """到点且今天还没发：发每日汇总。"""
         tz = ZoneInfo(settings.timezone)
         hh, mm = (int(x) for x in settings.digest_at.split(":"))
+        now = datetime.now(tz)
+        if (leading() and not maintenance() and (now.hour, now.minute) >= (hh, mm)
+                and store.get_kv("digest_day") != now.strftime("%Y-%m-%d")):
+            try:
+                if await send_digest() is not False:
+                    store.set_kv("digest_day", now.strftime("%Y-%m-%d"))
+            except Exception:                                   # noqa: BLE001
+                log.exception("每日汇总发送失败")
+
+    async def digest_loop() -> None:
         while True:
-            now = datetime.now(tz)
-            if (leading() and not maintenance() and (now.hour, now.minute) >= (hh, mm)
-                    and store.get_kv("digest_day") != now.strftime("%Y-%m-%d")):
-                try:
-                    if await send_digest() is not False:
-                        store.set_kv("digest_day", now.strftime("%Y-%m-%d"))
-                except Exception:                               # noqa: BLE001
-                    log.exception("每日汇总发送失败")
+            await digest_check()
             await asyncio.sleep(300)
 
+    @app.post("/_gw/cron")
+    async def cron():
+        """Cloud Scheduler 每分钟叫一次。网关只在处理请求时有 CPU（省钱：不常驻、不常占 CPU），
+        发信队列与每日汇总这些后台活就借这个请求的时间跑：把请求挂着，等队列发完（或发满当日额度）再返回，最多 50 秒。
+        只做幂等的事（发已排队的信、到点的汇总），谁叫都无害。"""
+        if digest_on():
+            await digest_check()
+        if not mail_on():
+            return {"ok": True}
+        ensure_mail_worker()
+        if mail_wake:
+            mail_wake[0].set()
+        end = time.time() + 50
+        while time.time() < end and leading() and not maintenance():
+            now = time.time()
+            m = store.next_mail() if now >= mail_hold["until"] else None
+            cap = settings.mail_daily_limit + (MAIL_PRIORITY_EXTRA if m and m["kind"] in PRIORITY_MAIL else 0)
+            if m is None or store.mail_stats(now - 86400)["sent"] >= cap:
+                break                                           # 没信可发 / 今天额度满了：不必再挂着
+            await asyncio.sleep(1)
+        return {"ok": True, "pending": store.mail_stats(0)["pending"]}
+
     async def start_digest():
-        if settings.digest_at and settings.resend_api_key and settings.feedback_to:
+        if digest_on():
             app.state.digest_task = asyncio.create_task(digest_loop())
     app.router.on_startup.append(start_digest)
     redirect_uri = f"https://{settings.public_host}/auth/callback"

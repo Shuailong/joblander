@@ -68,7 +68,8 @@ module "platform" {
     high_availability = false
     disk_gb           = 20
   }
-  engine_min_instances = 0
-  meter_min_instances  = 0
-  deletion_protection  = true
+  engine_min_instances  = 0
+  gateway_min_instances = 0 # 不常驻：每分钟的 /_gw/cron 让它基本一直热着，又只按请求时间计费
+  meter_min_instances   = 0
+  deletion_protection   = true
 }

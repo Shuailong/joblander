@@ -99,8 +99,9 @@ resource "google_cloud_run_v2_service" "gateway" {
     containers {
       image = var.gateway_image
       resources {
-        limits            = { cpu = "1", memory = "1Gi" }
-        cpu_idle          = false # 发信队列与每日汇总在请求之外跑（只在领头实例上）
+        limits = { cpu = "1", memory = "1Gi" }
+        # 只在处理请求时分 CPU（省钱）：发信队列与每日汇总改由 Cloud Scheduler 每分钟调 /_gw/cron，借那个请求跑
+        cpu_idle          = true
         startup_cpu_boost = true
       }
       dynamic "env" {
@@ -141,10 +142,11 @@ resource "google_cloud_run_v2_service" "gateway" {
 
 # ---------- meter：计量代理，唯一持有上游 key ----------
 resource "google_cloud_run_v2_service" "meter" {
-  name                = "${local.name}-meter"
-  project             = var.project_id
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  name     = "${local.name}-meter"
+  project  = var.project_id
+  location = var.region
+  # 入口不限来源，但 Cloud Run 只放行有 run.invoker 的服务账号（调用方不再经 VPC + NAT 出网，省掉 NAT）
+  ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = var.deletion_protection
   labels              = local.labels
 
@@ -166,7 +168,8 @@ resource "google_cloud_run_v2_service" "meter" {
     containers {
       image = var.gateway_image
       resources {
-        limits = { cpu = "1", memory = "512Mi" }
+        limits   = { cpu = "1", memory = "512Mi" }
+        cpu_idle = true # 只在处理请求时计费：请求外只有零星的告警 / 拉账单，下个请求时补上
       }
       dynamic "env" {
         for_each = merge(var.gateway_settings, { GW_ROLE = "meter", GW_MODE = "gcp", GW_DB_HOST = local.sql_host,
@@ -215,10 +218,11 @@ resource "google_cloud_run_v2_service" "meter" {
 
 # ---------- engine：多租户 Web 应用（CPU 常驻：用户发起的长任务在请求结束后继续跑） ----------
 resource "google_cloud_run_v2_service" "engine" {
-  name                = "${local.name}-engine"
-  project             = var.project_id
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  name     = "${local.name}-engine"
+  project  = var.project_id
+  location = var.region
+  # 入口不限来源，但 Cloud Run 只放行有 run.invoker 的服务账号（调用方不再经 VPC + NAT 出网，省掉 NAT）
+  ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = var.deletion_protection
   labels              = local.labels
 
@@ -240,8 +244,8 @@ resource "google_cloud_run_v2_service" "engine" {
     containers {
       image = var.engine_image
       resources {
-        limits            = { cpu = "2", memory = "4Gi" }
-        cpu_idle          = false
+        limits            = { cpu = "1", memory = "2Gi" }
+        cpu_idle          = false # 后台任务（定制简历等）在请求之外跑，CPU 要常分配
         startup_cpu_boost = true
       }
       dynamic "env" {
@@ -282,10 +286,11 @@ resource "google_cloud_run_v2_service" "engine" {
 
 # ---------- worker：内部接口与按账户调度 ----------
 resource "google_cloud_run_v2_service" "worker" {
-  name                = "${local.name}-worker"
-  project             = var.project_id
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  name     = "${local.name}-worker"
+  project  = var.project_id
+  location = var.region
+  # 入口不限来源，但 Cloud Run 只放行有 run.invoker 的服务账号（调用方不再经 VPC + NAT 出网，省掉 NAT）
+  ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = var.deletion_protection
   labels              = local.labels
 
@@ -307,7 +312,8 @@ resource "google_cloud_run_v2_service" "worker" {
     containers {
       image = var.engine_image
       resources {
-        limits = { cpu = "2", memory = "4Gi" }
+        limits   = { cpu = "1", memory = "2Gi" }
+        cpu_idle = true # 活都在请求里跑完（调度一轮 / 夜扫），只在请求时计费
       }
       dynamic "env" {
         for_each = merge(local.engine_env, {
@@ -352,10 +358,11 @@ resource "google_cloud_run_v2_service" "worker" {
 
 # ---------- sandbox：跑用户代码。无角色的服务账号、无密钥、出网被防火墙拒绝 ----------
 resource "google_cloud_run_v2_service" "sandbox" {
-  name                = "${local.name}-sandbox"
-  project             = var.project_id
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  name     = "${local.name}-sandbox"
+  project  = var.project_id
+  location = var.region
+  # 入口不限来源，但 Cloud Run 只放行有 run.invoker 的服务账号（调用方不再经 VPC + NAT 出网，省掉 NAT）
+  ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = var.deletion_protection
   labels              = local.labels
 
@@ -452,7 +459,7 @@ resource "google_cloud_scheduler_job" "fanout" {
   name             = "${local.name}-fanout"
   project          = var.project_id
   region           = var.region
-  schedule         = "* * * * *"
+  schedule         = "*/5 * * * *" # 每 5 分钟一轮（原每分钟：worker 永远缩不到零）；定时作业最多晚 5 分钟
   time_zone        = "Asia/Singapore"
   attempt_deadline = "120s"
   http_target {
@@ -462,6 +469,24 @@ resource "google_cloud_scheduler_job" "fanout" {
       service_account_email = google_service_account.sa["tasks"].email
       audience              = local.run_url.worker
     }
+  }
+  depends_on = [google_project_service.apis]
+}
+
+# 网关的后台活（发信队列、每日汇总）：网关只在处理请求时有 CPU，每分钟叫一次 /_gw/cron 借请求跑（幂等，无需鉴权）
+resource "google_cloud_scheduler_job" "gateway_cron" {
+  name             = "${local.name}-gateway-cron"
+  project          = var.project_id
+  region           = var.region
+  schedule         = "* * * * *"
+  time_zone        = "Asia/Singapore"
+  attempt_deadline = "90s"
+  http_target {
+    http_method = "POST"
+    uri         = "https://${var.app_domain}/_gw/cron"
+  }
+  retry_config {
+    retry_count = 0
   }
   depends_on = [google_project_service.apis]
 }

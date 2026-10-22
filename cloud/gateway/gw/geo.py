@@ -46,7 +46,10 @@ def client_ip(request) -> str:
     本地 / 测试退回连接地址。"""
     if os.environ.get("GW_MODE") == "gcp":
         hops = [h.strip() for h in (request.headers.get("x-forwarded-for") or "").split(",") if h.strip()]
-        ip = hops[-2] if len(hops) >= 2 else ""
+        if os.environ.get("GW_BEHIND_LB", "1") == "1":
+            ip = hops[-2] if len(hops) >= 2 else ""
+        else:                     # 直连 Cloud Run（域名映射，前面没有负载均衡）：Google 前端只追加客户端 IP 一段
+            ip = hops[-1] if hops else ""
     else:
         ip = (request.headers.get("fly-client-ip") or "").strip()
     if not ip and request.client:
