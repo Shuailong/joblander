@@ -519,6 +519,12 @@ MSG = {
  "export_acct": ("导出账户记录", "Export account records"),
  "privacy": ("隐私说明", "Privacy"),
  "unreachable_t": ("暂时连不上", "Temporarily unavailable"),
+ "down_t": ("服务升级中，马上回来", "Upgrading — back shortly"),
+ "down": ("我们正在调整服务器，暂时打不开。<b>你的数据都在，不会丢。</b>这个页面每 30 秒会自己刷新，好了就直接进去。"
+          "<br><br><a href='/_gw/news'>看看更新日志里的说明 →</a>",
+          "We're adjusting our servers, so Joblander is briefly unavailable. <b>Your data is safe.</b> "
+          "This page refreshes every 30 seconds and will take you in as soon as we're back."
+          "<br><br><a href='/_gw/news'>See the status note →</a>"),
  "unreachable": ("<h1>你的空间暂时没响应</h1><p>可能正在重启，几秒后自动重试。</p>",
                  "<h1>Your space isn't responding</h1><p>It may be restarting — retrying in a few seconds.</p>"),
 }

@@ -1715,3 +1715,15 @@ def test_client_ip_behind_lb_or_direct(monkeypatch):
     assert client_ip(R()) == "1.2.3.4"                      # 负载均衡：倒数第二段
     monkeypatch.setenv("GW_BEHIND_LB", "0")
     assert client_ip(R()) == "34.1.1.1"                     # 直连 Cloud Run：最后一段
+
+
+def test_unexpected_errors_show_a_friendly_self_refreshing_page(store, monkeypatch):
+    """数据库重启 / 连不上这类意外错误：页面给说明、30 秒自己刷新，接口给 503，而不是光秃秃的 500。"""
+    store.create("a@x.com", 2.0)
+    c = TestClient(create_web_app(SETTINGS, store, _fly([]), _upstream([])), base_url="https://app.test",
+                   raise_server_exceptions=False)
+    c.cookies.set("jl_session", make_session("s", "a@x.com"))
+    monkeypatch.setattr(Store, "get", lambda self, e: (_ for _ in ()).throw(RuntimeError("db down")))
+    r = c.get("/pipeline", headers={"accept": "text/html"})
+    assert r.status_code == 200 and "服务升级中" in r.text and 'http-equiv="refresh" content="30"' in r.text
+    assert c.get("/_gw/me").status_code == 503

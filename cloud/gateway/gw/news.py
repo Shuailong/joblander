@@ -15,6 +15,17 @@ SHOW_DAYS = 14
 KINDS = {"new": ("新功能", "New"), "better": ("改进", "Improved"), "status": ("服务状态", "Status")}
 
 NEWS = [
+    {"date": "2026-10-22", "kind": "status", "tone": "ok",
+     "zh": ("服务已恢复（10-22 晚间短暂中断）",
+            "新加坡时间 10 月 22 日 23:31 到 23:44，我们在调整服务器配置（降低运行成本，好让 Joblander 能长期免费 / 低价用下去），"
+            "数据库重启比预期慢，这 13 分钟里登录后的页面打不开。现在已经恢复正常。<br><br>"
+            "<b>你的数据都在，没有丢失。</b>之后再遇到类似维护，页面会显示说明并自动恢复，不会再是报错页。抱歉打扰。"),
+     "en": ("Back to normal (brief outage on 22 Oct)",
+            "From 11:31 to 11:44 pm on 22 Oct (Singapore time) we were adjusting our server setup to cut running costs, so "
+            "Joblander can stay free or cheap for the long run. The database restart took longer than expected, so pages "
+            "after sign-in didn't load for those 13 minutes. Everything is back to normal.<br><br><b>Your data is safe — "
+            "nothing was lost.</b> If maintenance like this happens again, you'll see a note that recovers on its own instead "
+            "of an error page. Sorry for the interruption.")},
     {"date": "2026-10-17", "kind": "better", "tone": "ok",
      "zh": ("搬到了新的服务器",
             "Joblander 今晚从原来的服务器搬到了 Google Cloud（仍在新加坡）。原来每个人一台独立机器，用户一多就碰到了容量上限，"

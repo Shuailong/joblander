@@ -30,6 +30,8 @@ locals {
     JOBLANDER_SEARCH_URL    = "${local.run_url.meter}/v1/search"
     JOBLANDER_SANDBOX_URL   = local.run_url.sandbox
     JOBLANDER_ALLOWED_HOSTS = var.app_domain
+    # 数据库连接池：最小档 Cloud SQL（db-f1-micro）只给约 25 个连接，各服务的「实例上限 × 池大小」加起来要压在这以内
+    JOBLANDER_DB_POOL = "3"
   }
   engine_secrets = {
     JOBLANDER_DB_PASSWORD         = "db-engine-app-password"
@@ -87,7 +89,7 @@ resource "google_cloud_run_v2_service" "gateway" {
     timeout                          = "300s"
     scaling {
       min_instance_count = var.gateway_min_instances
-      max_instance_count = 4
+      max_instance_count = 2 # 每实例 2 个库连接（查询 + 领头锁）；最小档数据库连接有限
     }
     vpc_access {
       egress = "ALL_TRAFFIC"
@@ -156,7 +158,7 @@ resource "google_cloud_run_v2_service" "meter" {
     timeout                          = "900s" # 长生成（reasoning=high）可能十分钟
     scaling {
       min_instance_count = var.meter_min_instances
-      max_instance_count = 4
+      max_instance_count = 2 # 每实例 1 个库连接；并发 80，两台足够
     }
     vpc_access {
       egress = "ALL_TRAFFIC"
@@ -232,7 +234,7 @@ resource "google_cloud_run_v2_service" "engine" {
     timeout                          = "300s"
     scaling {
       min_instance_count = var.engine_min_instances
-      max_instance_count = 10
+      max_instance_count = 3 # × 连接池 3 = 9 个库连接
     }
     vpc_access {
       egress = "ALL_TRAFFIC"
@@ -300,7 +302,7 @@ resource "google_cloud_run_v2_service" "worker" {
     timeout                          = "1800s" # 单个账户的夜扫最长 30 分钟
     scaling {
       min_instance_count = 0
-      max_instance_count = 10
+      max_instance_count = 3 # × 并发 10 = 30 个槽 ≥ 任务队列并发 20；× 连接池 3 = 9 个库连接
     }
     vpc_access {
       egress = "ALL_TRAFFIC"
@@ -485,10 +487,7 @@ resource "google_cloud_scheduler_job" "gateway_cron" {
     http_method = "POST"
     uri         = "https://${var.app_domain}/_gw/cron"
   }
-  retry_config {
-    retry_count = 0
-  }
-  depends_on = [google_project_service.apis]
+  depends_on = [google_project_service.apis] # 不重试（默认）：下一分钟自然再叫
 }
 
 # ---------- 迁移作业：每次发布前以表所有者身份跑一次 ----------

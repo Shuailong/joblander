@@ -64,7 +64,7 @@ module "platform" {
   # 精简版（2026-10-17 定，约 $170–230/月）：约 100 个用户的规模用不上高可用双机与引擎常驻。
   # 升档旋钮：sql.tier / high_availability、engine_min_instances / meter_min_instances（先看账单与延迟再动）
   sql = {
-    tier              = "db-custom-1-3840"
+    tier              = "db-f1-micro" # 2026-10-22 省钱：原 db-custom-1-3840（约 SGD 87/月）→ 共享核约 SGD 13/月（无 SLA，约 25 个连接）
     high_availability = false
     disk_gb           = 20
   }

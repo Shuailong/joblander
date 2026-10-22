@@ -1167,6 +1167,15 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             out.delete_cookie("jl_lang_set")                    # 已送达引擎，只生效一次
         return out
 
+    async def unavailable(request: Request, exc: Exception):
+        """意外错误（最常见：数据库重启 / 连不上）：给用户一页说清楚、每 30 秒自己刷新，而不是光秃秃的 500。"""
+        log.exception("unhandled: %s", str(exc)[:200])
+        if request.url.path.startswith(("/api/", "/_gw/")) and "text/html" not in (request.headers.get("accept") or ""):
+            return JSONResponse({"error": "unavailable"}, status_code=503)
+        lg = lang(request)
+        return _page(pages.msg("down_t", lg), pages.msg("down", lg), refresh=30, lang=lg)
+    app.add_exception_handler(Exception, unavailable)
+
     return app
 
 
