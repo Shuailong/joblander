@@ -323,6 +323,20 @@ class PgTenantFS:
                 raise FileNotFoundError(key)
             return self._read_row(conn, row[0], row[2], row[3], row[4])
 
+    def read_many(self, keys: list[str]) -> dict[str, bytes]:
+        """一次事务读多个文件（指挥中心读几十家公司的时间线：逐个读就是几十次数据库往返）。
+        不存在的或目录不在结果里。"""
+        if not keys:
+            return {}
+        out: dict[str, bytes] = {}
+        with self._tx() as conn:
+            rows = conn.execute("select path, file_id::text, is_dir, version, data, blob from ws_files "
+                                "where tenant_id = %s and path = any(%s)", (self.tenant_id, list(keys))).fetchall()
+            for path, fid, is_dir, version, data, blob in rows:
+                if not is_dir:
+                    out[path] = self._read_row(conn, fid, version, data, blob)
+        return out
+
     def _store_body(self, conn: Any, file_id: str, version: int, data: bytes) -> tuple[bytes | None, str | None]:
         aead = self.store._aead(conn, self.tenant_id)
         sealed = crypto.seal(aead, self.tenant_id, file_id, data)

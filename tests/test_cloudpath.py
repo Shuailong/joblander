@@ -155,3 +155,40 @@ def test_pending_cache_rereads_changed_files(tmp_path):
     assert list_pending(cfg)[0]["lead"]["company"] == "Newer"
     f.unlink()
     assert list_pending(cfg) == []
+
+
+def test_read_texts_batches_cloud_reads_and_falls_back_locally(tmp_path):
+    """批量读：云端路径一次 read_many（不再逐个 stat + read）；本机路径逐个读；读不到给 None。"""
+    from joblander.storage.cloudpath import CloudPath, read_texts
+    from joblander.storage.memfs import MemoryStore
+    store = MemoryStore()
+    store.create_tenant("t1")
+    fs = store.fs("t1")
+    root = CloudPath(fs)
+    (root / "d").mkdir()
+    for i in range(3):
+        (root / "d" / f"{i}.txt").write_text(f"v{i}")
+    calls = []
+    for name in ("stat", "read", "read_many"):
+        orig = getattr(type(fs), name)
+        setattr(fs, name, (lambda o, n: lambda *a: calls.append(n) or o(fs, *a))(orig, name))
+    got = read_texts([root / "d" / "0.txt", root / "d" / "nope.txt", root / "d" / "2.txt"])
+    assert got == ["v0", None, "v2"] and calls == ["read_many"]
+    (tmp_path / "a.txt").write_text("A")
+    assert read_texts([tmp_path / "a.txt", tmp_path / "b.txt"]) == ["A", None]
+
+
+def test_command_center_reads_company_timelines_in_one_batch(tmp_path):
+    import json
+    from joblander.company import all_local_entries
+    from joblander.config import Config
+    from joblander.diary import today_battle_events
+    cfg = Config(raw={"workspace_dir": str(tmp_path)}, path=tmp_path / "c.yaml")
+    for name, date in (("Acme", "2026-10-22"), ("Beta", "2026-10-01")):
+        d = tmp_path / "18-companies" / name
+        d.mkdir(parents=True)
+        (d / "timeline.jsonl").write_text(json.dumps({"date": date, "kind": "interview", "title": "R1"}) + "\n")
+    (tmp_path / "18-companies" / "Empty").mkdir()
+    assert sorted(all_local_entries(cfg)) == ["Acme", "Beta"]
+    ev = today_battle_events(cfg, "2026-10-22")
+    assert [(e["company"], e["title"]) for e in ev] == [("Acme", "R1")]

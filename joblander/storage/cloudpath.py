@@ -448,6 +448,25 @@ class CloudPath:
             raise FileNotFoundError(2, "No such file or directory", str(self))
 
 
+def read_texts(paths: list[Any]) -> list[str | None]:
+    """批量读文本：同一账户的云端路径一次查询读完（几十个文件不再是几十次数据库往返），
+    本机路径逐个读。读不到的位置给 None。"""
+    paths = list(paths)
+    if paths and all(isinstance(p, CloudPath) for p in paths):
+        fss = {id(p._fs): p._fs for p in paths}
+        fs = next(iter(fss.values()))
+        if len(fss) == 1 and hasattr(fs, "read_many"):
+            got = fs.read_many([p.key for p in paths])
+            return [got[p.key].decode("utf-8") if p.key in got else None for p in paths]
+    out: list[str | None] = []
+    for p in paths:
+        try:
+            out.append(p.read_text(encoding="utf-8"))
+        except OSError:
+            out.append(None)
+    return out
+
+
 def _glob_match(segs: list[str], rel: list[str]) -> bool:
     if not segs:
         return not rel

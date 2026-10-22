@@ -161,6 +161,29 @@ def local_entries(cfg, company: str) -> list[dict[str, Any]]:
     return out
 
 
+def all_local_entries(cfg) -> dict[str, list[dict[str, Any]]]:
+    """所有公司档案的时间线（按目录名排序）。一次列出、一次批量读——云端版逐家读是几十次数据库往返，
+    而指挥中心每次打开都要读。"""
+    from joblander.storage.cloudpath import read_texts
+    base = cfg.workspace_dir / "18-companies"
+    if not base.exists():
+        return {}
+    files = sorted(base.glob("*/timeline.jsonl"))
+    out: dict[str, list[dict[str, Any]]] = {}
+    for f, text in zip(files, read_texts(files)):
+        if text is None:
+            continue
+        entries = []
+        for line in text.splitlines():
+            if line.strip():
+                try:
+                    entries.append(json.loads(line))
+                except Exception:
+                    continue
+        out[f.parent.name] = entries
+    return out
+
+
 def _write_all(cfg, company: str, entries: list[dict[str, Any]]) -> None:
     d = company_dir(cfg, company, create=True)
     text = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries)

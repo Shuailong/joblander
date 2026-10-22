@@ -166,3 +166,20 @@ def test_task_table_is_per_account(store):
     t.update(a, "x1", status="done", result={"path": "b.md"}, ended=2e9)
     assert t.get(a, "x1")["result"] == {"path": "b.md"}
     assert t.get(b, "x1") is None and t.all(b) == []
+
+
+def test_read_many_one_transaction_incl_blobs_and_appends(store):
+    """批量读：小文件、分块追加过的、走对象存储的大文件都读得对；不存在的和目录不在结果里。"""
+    from joblander.storage.cloudpath import read_texts
+    tid = _tenant(store)
+    root = _root(store, tid)
+    (root / "d").mkdir()
+    (root / "d" / "small.txt").write_text("hi")
+    (root / "d" / "log.jsonl").write_text("a\n")
+    with (root / "d" / "log.jsonl").open("a") as f:
+        f.write("b\n")
+    (root / "d" / "big.txt").write_text("x" * 5000)                  # 超过 blob_threshold，存对象存储
+    fs = store.fs(tid)
+    got = fs.read_many(["d/small.txt", "d/log.jsonl", "d/big.txt", "d/missing", "d"])
+    assert got == {"d/small.txt": b"hi", "d/log.jsonl": b"a\nb\n", "d/big.txt": b"x" * 5000}
+    assert read_texts([root / "d" / "small.txt", root / "d" / "missing"]) == ["hi", None]

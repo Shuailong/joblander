@@ -78,6 +78,11 @@ class MemoryTenantFS:
             raise FileNotFoundError(key)
         return v[1]
 
+    def read_many(self, keys: list[str]) -> dict[str, bytes]:
+        with self.store._lock:
+            got = {k: self._files.get(k) for k in keys}
+        return {k: v[1] for k, v in got.items() if v is not None and not v[0]}
+
     def write(self, key: str, data: bytes) -> None:
         with self.store._lock:
             self._files[key] = (False, bytes(data), time.time_ns())

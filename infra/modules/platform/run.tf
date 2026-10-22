@@ -123,6 +123,10 @@ resource "google_cloud_run_v2_service" "gateway" {
         }
       }
       startup_probe {
+        # 每秒探一次：默认 10 秒一探，冷启动时应用 4 秒就绪、却要白等到下一探（约 6 秒）才接流量
+        period_seconds    = 1
+        timeout_seconds   = 1
+        failure_threshold = 60
         http_get {
           path = "/healthz"
         }
@@ -193,6 +197,10 @@ resource "google_cloud_run_v2_service" "meter" {
         }
       }
       startup_probe {
+        # 每秒探一次：默认 10 秒一探，冷启动时应用 4 秒就绪、却要白等到下一探（约 6 秒）才接流量
+        period_seconds    = 1
+        timeout_seconds   = 1
+        failure_threshold = 60
         http_get {
           path = "/healthz"
         }
@@ -256,6 +264,10 @@ resource "google_cloud_run_v2_service" "engine" {
         }
       }
       startup_probe {
+        # 每秒探一次：默认 10 秒一探，冷启动时应用 4 秒就绪、却要白等到下一探（约 6 秒）才接流量
+        period_seconds    = 1
+        timeout_seconds   = 1
+        failure_threshold = 60
         http_get {
           path = "/healthz"
         }
@@ -322,6 +334,10 @@ resource "google_cloud_run_v2_service" "worker" {
         }
       }
       startup_probe {
+        # 每秒探一次：默认 10 秒一探，冷启动时应用 4 秒就绪、却要白等到下一探（约 6 秒）才接流量
+        period_seconds    = 1
+        timeout_seconds   = 1
+        failure_threshold = 60
         http_get {
           path = "/healthz"
         }
@@ -372,6 +388,10 @@ resource "google_cloud_run_v2_service" "sandbox" {
         value = "sandbox"
       }
       startup_probe {
+        # 每秒探一次：默认 10 秒一探，冷启动时应用 4 秒就绪、却要白等到下一探（约 6 秒）才接流量
+        period_seconds    = 1
+        timeout_seconds   = 1
+        failure_threshold = 60
         http_get {
           path = "/healthz"
         }
