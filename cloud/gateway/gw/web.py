@@ -77,7 +77,9 @@ class Settings:
     pay_url: str = ""            # https://buy.stripe.com/…（会附上 client_reference_id，后台按它对人）
     pay_price: str = ""          # 显示给用户的价格，如 "$9"
     pay_credit_usd: float = 0.0  # 管理员确认收款后，开通时加多少额度
-    warm_wait_s: float = 1.2     # 打开页面时引擎多久没回就先给唤醒页（冷启动几秒）；0 = 不给，一直等
+    site_bucket: str = ""        # 官网存储桶（公开读）：直连 Cloud Run 时由网关按域名提供官网；空 = 不提供
+    site_domain: str = ""        # 官网域名（ailayoff.me；www 同）
+    warm_wait_s: float = 1.2    # 打开页面时引擎多久没回就先给唤醒页（冷启动几秒）；0 = 不给，一直等
 
     def pay_on(self) -> bool:
         return self.pay_url.startswith("https://") and bool(self.pay_price) and self.pay_credit_usd > 0
@@ -1175,6 +1177,46 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         lg = lang(request)
         return _page(pages.msg("down_t", lg), pages.msg("down", lg), refresh=30, lang=lg)
     app.add_exception_handler(Exception, unavailable)
+
+    # ---------- 官网（ailayoff.me / www）：去掉负载均衡后由网关从存储桶取文件 ----------
+    site_cache: dict[str, tuple[float, int, bytes, str]] = {}
+
+    async def site_object(key: str) -> tuple[int, bytes, str]:
+        """取存储桶里的一个文件（公开读）；缓存 60 秒。"""
+        from urllib.parse import quote
+        hit = site_cache.get(key)
+        if hit and time.time() - hit[0] < 60:
+            return hit[1], hit[2], hit[3]
+        r = await google.get(f"https://storage.googleapis.com/{settings.site_bucket}/{quote(key)}")
+        out = (r.status_code, r.content, r.headers.get("content-type", "application/octet-stream"))
+        if r.status_code in (200, 404):
+            if len(site_cache) > 200:
+                site_cache.clear()
+            site_cache[key] = (time.time(), *out)
+        return out
+
+    async def serve_site(path: str) -> Response:
+        """与原来存储桶的网站设置一致：目录取 index.html；找不到的一律回首页（404 状态）。"""
+        key = path.lstrip("/")
+        tries = [key + "index.html"] if (not key or key.endswith("/")) else [key, key + "/index.html"]
+        for k in tries:
+            status, body, ctype = await site_object(k)
+            if status == 200:
+                return Response(body, media_type=ctype, headers={"cache-control": "public, max-age=600"})
+            if status != 404:
+                return Response(status_code=502)
+        status, body, ctype = await site_object("index.html")
+        return Response(body, status_code=404 if status == 200 else 502, media_type=ctype)
+
+    @app.middleware("http")
+    async def site_host(request: Request, call_next):
+        host = (request.headers.get("host") or "").split(":")[0].lower()
+        if (settings.site_bucket and settings.site_domain and host in (settings.site_domain, f"www.{settings.site_domain}")
+                and request.url.path != "/_pv"):
+            if request.method not in ("GET", "HEAD"):
+                return Response(status_code=405)
+            return await serve_site(request.url.path)
+        return await call_next(request)
 
     return app
 

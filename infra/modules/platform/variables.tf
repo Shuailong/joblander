@@ -34,6 +34,22 @@ variable "manage_dns" {
   default     = false
 }
 
+variable "front_door" {
+  description = <<-EOT
+    app 与官网的入口（省钱：去掉全球负载均衡，约 SGD 40/月）：
+      lb   = 全球负载均衡器（原样）
+      prep = 另建好 Cloud Run 域名映射、网关入口放开，但 DNS 仍指负载均衡（对用户无影响）
+      run  = DNS 指向域名映射（证书在指过去后才开始签，十几分钟到一小时 HTTPS 不可用）；负载均衡仍在，出事退回 prep
+    确认 run 稳定后，删掉 edge.tf 里负载均衡那些资源再 apply。
+  EOT
+  type        = string
+  default     = "lb"
+  validation {
+    condition     = contains(["lb", "prep", "run"], var.front_door)
+    error_message = "只能是 lb、prep 或 run。"
+  }
+}
+
 variable "serve_from" {
   description = "app 与官网的流量指向：legacy = 仍在 Fly / Vercel（切流前），gcp = 本环境的负载均衡器。只在 manage_dns = true 时起作用"
   type        = string

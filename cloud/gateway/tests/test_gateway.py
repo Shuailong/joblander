@@ -1727,3 +1727,48 @@ def test_unexpected_errors_show_a_friendly_self_refreshing_page(store, monkeypat
     r = c.get("/pipeline", headers={"accept": "text/html"})
     assert r.status_code == 200 and "服务升级中" in r.text and 'http-equiv="refresh" content="30"' in r.text
     assert c.get("/_gw/me").status_code == 503
+
+
+def test_gateway_serves_the_site_by_host_from_the_bucket(store, monkeypatch):
+    """去掉负载均衡后：ailayoff.me / www 由网关从官网存储桶取文件；目录取 index.html，找不到回首页（404）；
+    /_pv 照旧走埋点；app 域名不受影响。"""
+    got = []
+    files = {"index.html": (b"<h1>home</h1>", "text/html"), "interested/index.html": (b"<h1>ok</h1>", "text/html")}
+
+    async def fake_get(self, url, **kw):
+        got.append(url)
+        key = url.split("/site-bkt/", 1)[1]
+        if key in files:
+            return httpx.Response(200, content=files[key][0], headers={"content-type": files[key][1]})
+        return httpx.Response(404)
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    monkeypatch.setattr(SETTINGS, "site_bucket", "site-bkt")
+    monkeypatch.setattr(SETTINGS, "site_domain", "ailayoff.me")
+    c = TestClient(create_web_app(SETTINGS, store, _fly([]), _upstream([])), base_url="https://ailayoff.me")
+    r = c.get("/")
+    assert r.status_code == 200 and "home" in r.text and r.headers["cache-control"] == "public, max-age=600"
+    assert "ok" in c.get("/interested").text and "ok" in c.get("/interested/").text
+    r = c.get("/nope")
+    assert r.status_code == 404 and "home" in r.text
+    assert "ok" in c.get("/interested", headers={"host": "www.ailayoff.me"}).text
+    n = len(got)
+    c.get("/")
+    assert len(got) == n                                            # 60 秒内走缓存
+    assert c.post("/").status_code == 405
+    app = TestClient(create_web_app(SETTINGS, store, _fly([]), _upstream([])), base_url="https://app.test")
+    assert "home" not in app.get("/").text                          # app 域名照旧是登录页
+
+
+def test_client_ip_during_lb_to_direct_switch(monkeypatch):
+    """DNS 切换期间两种来路并存：末段是负载均衡自己的 IP 就取倒数第二段，否则取末段。"""
+    from gw.geo import client_ip
+
+    class R:
+        client = None
+
+        def __init__(self, xff):
+            self.headers = {"x-forwarded-for": xff}
+    monkeypatch.setenv("GW_MODE", "gcp")
+    monkeypatch.setenv("GW_LB_IP", "35.241.14.247")
+    assert client_ip(R("6.6.6.6, 1.2.3.4, 35.241.14.247")) == "1.2.3.4"
+    assert client_ip(R("6.6.6.6, 5.6.7.8")) == "5.6.7.8"

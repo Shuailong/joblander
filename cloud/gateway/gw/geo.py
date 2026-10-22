@@ -46,8 +46,11 @@ def client_ip(request) -> str:
     本地 / 测试退回连接地址。"""
     if os.environ.get("GW_MODE") == "gcp":
         hops = [h.strip() for h in (request.headers.get("x-forwarded-for") or "").split(",") if h.strip()]
-        if os.environ.get("GW_BEHIND_LB", "1") == "1":
+        lb_ip = os.environ.get("GW_LB_IP", "")
+        if os.environ.get("GW_BEHIND_LB", "1") == "1" and not lb_ip:
             ip = hops[-2] if len(hops) >= 2 else ""
+        elif lb_ip and len(hops) >= 2 and hops[-1] == lb_ip:      # 经负载均衡来的：末段是它自己的 IP
+            ip = hops[-2]
         else:                     # 直连 Cloud Run（域名映射，前面没有负载均衡）：Google 前端只追加客户端 IP 一段
             ip = hops[-1] if hops else ""
     else:

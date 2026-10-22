@@ -92,6 +92,8 @@ def build():
         pay_url=env("PAY_URL", ""),
         pay_price=env("PAY_PRICE", ""),
         pay_credit_usd=float(env("PAY_CREDIT_USD", "0")),
+        site_bucket=env("SITE_BUCKET", ""),
+        site_domain=env("SITE_DOMAIN", ""),
     )
     if settings.mail_from:                   # 有了已验证域名，给管理员的通知也用它发
         settings.feedback_from = settings.mail_from

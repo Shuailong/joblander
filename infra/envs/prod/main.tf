@@ -47,6 +47,7 @@ module "platform" {
   manage_dns              = var.manage_dns
   extra_dns_records       = var.extra_dns_records
   serve_from              = var.serve_from
+  front_door              = var.front_door
   legacy_records          = var.legacy_records
   image_repo              = { project = var.shared_project_id, location = var.region, name = "joblander" }
   deployer_email          = "jl-deployer@${var.shared_project_id}.iam.gserviceaccount.com"

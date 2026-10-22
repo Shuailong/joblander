@@ -67,6 +67,12 @@ variable "privacy_v2_date" {
   type        = string
 }
 
+variable "front_door" {
+  description = "app 与官网的入口：lb（全球负载均衡）/ prep（另建好域名映射，DNS 仍指负载均衡）/ run（DNS 指域名映射）"
+  type        = string
+  default     = "lb"
+}
+
 variable "serve_from" {
   description = "app 与官网的流量指向：legacy（切流前）或 gcp"
   type        = string

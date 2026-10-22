@@ -1,4 +1,4 @@
-# 网络：所有 Cloud Run 服务直连 VPC 出网，经 Cloud NAT 的固定 IP 访问外网；
+# 网络：Cloud Run 服务经 VPC 访问内网（Cloud SQL 私有 IP），外网直接出；
 # Cloud SQL 只有私有 IP；沙箱服务打上 jl-sandbox 标签，出网一律被防火墙拒绝。
 
 resource "google_compute_network" "vpc" {
@@ -17,38 +17,9 @@ resource "google_compute_subnetwork" "run" {
   private_ip_google_access = true
 }
 
-resource "google_compute_router" "nat" {
-  name    = "${local.name}-router"
-  project = var.project_id
-  region  = var.region
-  network = google_compute_network.vpc.id
-}
+# 原先有 Cloud NAT + 固定出口 IP（所有服务从一个 IP 出网）：没有任何外部服务依赖这个 IP，
+# 2026-10-22 为省钱拆掉——各服务只有内网流量走 VPC，外网直接出（Cloud Run 的动态 IP）。
 
-resource "google_compute_address" "nat" {
-  name    = "${local.name}-nat-ip"
-  project = var.project_id
-  region  = var.region
-}
-
-resource "google_compute_router_nat" "nat" {
-  name                               = "${local.name}-nat"
-  project                            = var.project_id
-  region                             = var.region
-  router                             = google_compute_router.nat.name
-  nat_ip_allocate_option             = "MANUAL_ONLY"
-  nat_ips                            = [google_compute_address.nat.self_link]
-  source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
-  subnetwork {
-    name                    = google_compute_subnetwork.run.id
-    source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
-  }
-  log_config {
-    enable = true
-    filter = "ERRORS_ONLY"
-  }
-}
-
-# 沙箱：跑用户代码的服务，出网全部拒绝（含 Google API 与元数据以外的一切地址）
 resource "google_compute_firewall" "sandbox_no_egress" {
   name               = "${local.name}-sandbox-deny-egress"
   project            = var.project_id

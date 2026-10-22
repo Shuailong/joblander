@@ -48,6 +48,11 @@ locals {
     GW_DB_NAME   = "gateway"
     GW_DB_USER   = "gateway"
     IDLE_MINUTES = "0"
+    # 官网：去掉负载均衡后由网关按域名从存储桶提供（见 gw/web.py site_host）
+    SITE_BUCKET = google_storage_bucket.site.name
+    SITE_DOMAIN = var.site_domain
+    # 切换期间两种来路并存：X-Forwarded-For 末段是负载均衡自己的 IP 就取倒数第二段，否则取末段
+    GW_LB_IP = google_compute_global_address.lb.address
   })
   # 隐私 v2：生效日、会话事件进 Pub/Sub、关掉开关 / 删除账户的人每天从 BigQuery 清理
   gateway_v2_env = {
@@ -73,10 +78,11 @@ locals {
 
 # ---------- gateway：公网入口（只接负载均衡器的流量） ----------
 resource "google_cloud_run_v2_service" "gateway" {
-  name                = "${local.name}-gateway"
-  project             = var.project_id
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  name     = "${local.name}-gateway"
+  project  = var.project_id
+  location = var.region
+  # 入口：front_door = lb 时只接负载均衡；= run 时直接接公网（Cloud Run 域名映射，省掉负载均衡）
+  ingress             = var.front_door == "lb" ? "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" : "INGRESS_TRAFFIC_ALL"
   deletion_protection = var.deletion_protection
   # 入口只接负载均衡器；鉴权由网关自己的登录态负责，所以不做 IAM 调用校验
   # （比给 allUsers 授权干净：组织开了「域限制共享」也不受影响）
@@ -92,7 +98,7 @@ resource "google_cloud_run_v2_service" "gateway" {
       max_instance_count = 2 # 每实例 2 个库连接（查询 + 领头锁）；最小档数据库连接有限
     }
     vpc_access {
-      egress = "ALL_TRAFFIC"
+      egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
       network_interfaces {
         network    = local.vpc_egress.network
         subnetwork = local.vpc_egress.subnetwork
@@ -161,7 +167,7 @@ resource "google_cloud_run_v2_service" "meter" {
       max_instance_count = 2 # 每实例 1 个库连接；并发 80，两台足够
     }
     vpc_access {
-      egress = "ALL_TRAFFIC"
+      egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
       network_interfaces {
         network    = local.vpc_egress.network
         subnetwork = local.vpc_egress.subnetwork
@@ -237,7 +243,7 @@ resource "google_cloud_run_v2_service" "engine" {
       max_instance_count = 3 # × 连接池 3 = 9 个库连接
     }
     vpc_access {
-      egress = "ALL_TRAFFIC"
+      egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
       network_interfaces {
         network    = local.vpc_egress.network
         subnetwork = local.vpc_egress.subnetwork
@@ -305,7 +311,7 @@ resource "google_cloud_run_v2_service" "worker" {
       max_instance_count = 3 # × 并发 10 = 30 个槽 ≥ 任务队列并发 20；× 连接池 3 = 9 个库连接
     }
     vpc_access {
-      egress = "ALL_TRAFFIC"
+      egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
       network_interfaces {
         network    = local.vpc_egress.network
         subnetwork = local.vpc_egress.subnetwork
@@ -380,7 +386,7 @@ resource "google_cloud_run_v2_service" "sandbox" {
       max_instance_count = 20
     }
     vpc_access {
-      egress = "ALL_TRAFFIC"
+      egress = "ALL_TRAFFIC" # 全部走 VPC：防火墙拒绝出网，也没有 NAT 可用——沙箱出不了网
       network_interfaces {
         network    = local.vpc_egress.network
         subnetwork = local.vpc_egress.subnetwork
@@ -504,7 +510,7 @@ resource "google_cloud_run_v2_job" "migrate" {
       max_retries     = 0
       timeout         = "600s"
       vpc_access {
-        egress = "ALL_TRAFFIC"
+        egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
         network_interfaces {
           network    = local.vpc_egress.network
           subnetwork = local.vpc_egress.subnetwork
@@ -570,7 +576,7 @@ resource "google_cloud_run_v2_job" "cutover" {
       max_retries     = 0
       timeout         = "14400s"
       vpc_access {
-        egress = "ALL_TRAFFIC"
+        egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
         network_interfaces {
           network    = local.vpc_egress.network
           subnetwork = local.vpc_egress.subnetwork
@@ -624,7 +630,7 @@ resource "google_cloud_run_v2_job" "gateway_tool" {
       max_retries     = 0
       timeout         = "3600s"
       vpc_access {
-        egress = "ALL_TRAFFIC"
+        egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
         network_interfaces {
           network    = local.vpc_egress.network
           subnetwork = local.vpc_egress.subnetwork

@@ -3,11 +3,6 @@ output "load_balancer_ip" {
   value       = google_compute_global_address.lb.address
 }
 
-output "nat_egress_ip" {
-  description = "所有服务出网的固定 IP（需要加白名单的外部服务用它）"
-  value       = google_compute_address.nat.address
-}
-
 output "run_urls" {
   description = "各 Cloud Run 服务的确定性网址"
   value       = local.run_url

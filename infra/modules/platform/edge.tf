@@ -301,11 +301,33 @@ resource "google_compute_global_forwarding_rule" "http" {
 # NS 指过来、全网生效之后，切流那一刻把 serve_from 改成 gcp 再 apply——只改记录的值，TTL 300 秒。
 # 两种状态下 A 记录同名同类型，Terraform 原地改值，不会先删后建。
 locals {
-  front_records = merge([
+  # front_door = run：记录照 Cloud Run 域名映射给的来（子域名 CNAME ghs.googlehosted.com，主域名一组 A / AAAA）
+  run_records = var.front_door != "run" ? {} : merge([
+    for h, m in google_cloud_run_domain_mapping.front : {
+      for t in distinct([for r in m.status[0].resource_records : r.type]) :
+      "${h}/${t}" => { name = h, type = t, rrdatas = [for r in m.status[0].resource_records : r.rrdata if r.type == t] }
+    }
+  ]...)
+  front_records = var.front_door == "run" ? local.run_records : merge([
     for h in local.front_hosts : var.serve_from == "gcp"
     ? { "${h}/A" = { name = h, type = "A", rrdatas = [google_compute_global_address.lb.address] } }
     : { for t, v in lookup(var.legacy_records, h, {}) : "${h}/${t}" => { name = h, type = t, rrdatas = v } }
   ]...)
+}
+
+# Cloud Run 域名映射（省掉负载均衡）：三个域名都映射到网关，网关按域名分流（官网从存储桶取）。
+# 证书由 Google 在 DNS 指过来之后自动签（十几分钟到一小时）。域名须先在 Search Console 验证归属（2026-10-22 已验证）。
+resource "google_cloud_run_domain_mapping" "front" {
+  for_each = var.front_door == "lb" ? toset([]) : toset(local.front_hosts)
+  project  = var.project_id
+  location = var.region
+  name     = each.value
+  metadata {
+    namespace = var.project_id
+  }
+  spec {
+    route_name = google_cloud_run_v2_service.gateway.name
+  }
 }
 
 resource "google_dns_managed_zone" "site" {
