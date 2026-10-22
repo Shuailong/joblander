@@ -1,0 +1,26 @@
+# 只构建并推送两枚镜像（不跑测试、不发布）：本机已跑过两套测试、要直接发 prod 时用。
+#   gcloud builds submit --project joblander-shared --region asia-southeast1 \
+#     --service-account projects/joblander-shared/serviceAccounts/jl-deployer@joblander-shared.iam.gserviceaccount.com \
+#     --config deploy/gcp/cloudbuild.images.yaml --substitutions=_TAG=$(git rev-parse --short HEAD) .
+# 然后：bash deploy/gcp/release.sh joblander-prod jl-prod <engine 镜像> <gateway 镜像> 100
+substitutions:
+  _TAG: dev
+  _REGION: asia-southeast1
+  _REPO_PROJECT: joblander-shared
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+steps:
+  - id: build-engine
+    name: gcr.io/cloud-builders/docker
+    args: [build, -t, "${_REGION}-docker.pkg.dev/${_REPO_PROJECT}/joblander/engine:${_TAG}", "."]
+
+  - id: build-gateway
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["-"]
+    args: [build, -t, "${_REGION}-docker.pkg.dev/${_REPO_PROJECT}/joblander/gateway:${_TAG}", cloud/gateway]
+
+images:
+  - "${_REGION}-docker.pkg.dev/${_REPO_PROJECT}/joblander/engine:${_TAG}"
+  - "${_REGION}-docker.pkg.dev/${_REPO_PROJECT}/joblander/gateway:${_TAG}"
