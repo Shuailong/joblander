@@ -478,9 +478,11 @@ def source_linkedin(cfg, llm, days: int = 2, pages_per_kw: int = 1,
     if not features(cfg)["linkedin"] or not keywords:
         return []
     from joblander.region import default_location
-    from joblander.targets import english_location
+    from joblander.targets import english_location, in_locations
     # 前两个偏好地点都搜（以前只搜第一个：填了「班加罗尔、海德拉巴」的人永远看不到海德拉巴）
-    locs = [english_location(l) for l in (run.prefs.get("locations") or [default_location(cfg)])][:2]
+    wanted = run.prefs.get("locations") or [default_location(cfg)]
+    locs = [english_location(l) for l in wanted][:2]
+    off_location = 0
     for kw, loc in [(k, l) for k in keywords for l in locs]:
         for page in range(pages_per_kw):
             try:
@@ -491,6 +493,11 @@ def source_linkedin(cfg, llm, days: int = 2, pages_per_kw: int = 1,
             run.fetched += len(cards)
             for card in cards:
                 if not run.admit(card["id"], card["posted"], card["company"], card["title"]):
+                    continue
+                # LinkedIn 结果不够时会自己放宽地点（偏一点的城市尤其多）：卡片上的地点不在偏好里就不拉详情、不评分。
+                # 原先照样评分推给用户，「地点不对」占否决原因大半，每条还白花一次 AI 调用
+                if not in_locations(card, list(wanted) + locs):
+                    off_location += 1
                     continue
                 lead = linkedin_to_lead(card, lang=run.lang)
                 verdict = run.tracked(lead)
@@ -505,6 +512,9 @@ def source_linkedin(cfg, llm, days: int = 2, pages_per_kw: int = 1,
                 run.propose(lead, verdict, kw, card["id"])
             if len(cards) < 10:
                 break
+    if off_location:
+        run.log.append("lead.discarded", "joblander.sourcing.linkedin",
+                       {"reason": "off_location", "count": off_location, "locations": wanted})
     return run.finish(keywords)
 
 

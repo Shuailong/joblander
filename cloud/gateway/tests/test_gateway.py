@@ -1785,3 +1785,16 @@ def test_cli_admin_text_prints_the_dashboard_as_plain_text(store, monkeypatch, c
     out = capsys.readouterr().out
     assert "用户增长" in out and "付费人数（累计）" in out and "已开通" in out and "a•••@x.com" in out
     assert "<script" not in out and "function" not in out and "chart-data" not in out
+
+
+def test_free_credit_requests_close_once_paying_is_open(store, monkeypatch):
+    """开放付费后不再受理免费额度申请（验证真实付费意愿）；没开付费时照旧。"""
+    store.create("a@x.com", 2.0)
+    u = _client(store, _fly([]), _upstream([]), "a@x.com")
+    ok = {"Origin": "https://app.test"}
+    monkeypatch.setattr(SETTINGS, "pay_url", "https://buy.stripe.com/x")
+    monkeypatch.setattr(SETTINGS, "pay_price", "$9")
+    monkeypatch.setattr(SETTINGS, "pay_credit_usd", 9.0)
+    assert u.post("/_gw/credit-request", data={"message": "在投三家公司，希望多给点额度"}, headers=ok).json() == {"error": "closed"}
+    monkeypatch.setattr(SETTINGS, "pay_credit_usd", 0.0)
+    assert u.post("/_gw/credit-request", data={"message": "在投三家公司，希望多给点额度"}, headers=ok).json()["ok"]

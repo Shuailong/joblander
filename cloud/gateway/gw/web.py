@@ -792,6 +792,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             return Response(status_code=401)
         if not same_origin(request):
             return Response(status_code=403)
+        if settings.pay_on():                                   # 开放付费后不再受理免费申请（验证真实付费意愿）
+            return {"error": "closed"}
         form = await request.form()
         message = str(form.get("message") or "").strip()[:3000]
         if len(message) < 10:

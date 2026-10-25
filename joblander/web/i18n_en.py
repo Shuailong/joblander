@@ -3,6 +3,7 @@
 EN: dict[str, str] = {
  '评分、定制简历、brief 等 AI 生成按实际用量扣；不够用可以申请追加。': 'Scoring, tailored resumes, briefs and other AI generation are charged by actual usage; request more if it runs short.',
  '申请更多额度': 'Request more credit',
+ '评分、定制简历、brief 等 AI 生成按实际用量扣。': 'Scoring, tailored resumes, briefs and other AI generation are charged by actual usage.',
  '额度申请已提交，批准后会发邮件告诉你。': "Your credit request is in — you'll get an email once it's approved.",
  '或申请免费额度': 'or request free credit',
  '付费续用（{p}，加 ${c} 额度）': 'Keep going: {p} for ${c} credit',

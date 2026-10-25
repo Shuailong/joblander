@@ -206,15 +206,15 @@ resource "google_monitoring_slo" "availability" {
   request_based_sli {
     good_total_ratio {
       total_service_filter = join(" AND ", [
-        "metric.type=\"loadbalancing.googleapis.com/https/request_count\"",
-        "resource.type=\"https_lb_rule\"",
-        "resource.label.\"url_map_name\"=\"${google_compute_url_map.https.name}\"",
+        "metric.type=\"run.googleapis.com/request_count\"",
+        "resource.type=\"cloud_run_revision\"",
+        "resource.label.\"service_name\"=\"${google_cloud_run_v2_service.gateway.name}\"",
       ])
       bad_service_filter = join(" AND ", [
-        "metric.type=\"loadbalancing.googleapis.com/https/request_count\"",
-        "resource.type=\"https_lb_rule\"",
-        "resource.label.\"url_map_name\"=\"${google_compute_url_map.https.name}\"",
-        "metric.label.\"response_code_class\"=500",
+        "metric.type=\"run.googleapis.com/request_count\"",
+        "resource.type=\"cloud_run_revision\"",
+        "resource.label.\"service_name\"=\"${google_cloud_run_v2_service.gateway.name}\"",
+        "metric.label.\"response_code_class\"=\"5xx\"",
       ])
     }
   }

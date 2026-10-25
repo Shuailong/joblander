@@ -1,8 +1,3 @@
-output "load_balancer_ip" {
-  description = "负载均衡器的公网 IP：app 与官网的 A 记录都指向它"
-  value       = google_compute_global_address.lb.address
-}
-
 output "run_urls" {
   description = "各 Cloud Run 服务的确定性网址"
   value       = local.run_url
@@ -38,10 +33,3 @@ output "tasks_queue" {
   value = google_cloud_tasks_queue.jobs.id
 }
 
-output "dns_for_registrar" {
-  description = "证书的 DNS 授权记录（manage_dns = true 时已自动加进 Cloud DNS，否则手工加到 GoDaddy）与当前流量指向"
-  value = {
-    acme_challenges = { for h, a in google_certificate_manager_dns_authorization.front : h => a.dns_resource_record[0] }
-    serve_from      = var.serve_from
-  }
-}

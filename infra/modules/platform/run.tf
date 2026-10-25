@@ -49,10 +49,9 @@ locals {
     GW_DB_USER   = "gateway"
     IDLE_MINUTES = "0"
     # 官网：去掉负载均衡后由网关按域名从存储桶提供（见 gw/web.py site_host）
-    SITE_BUCKET = google_storage_bucket.site.name
-    SITE_DOMAIN = var.site_domain
-    # 切换期间两种来路并存：X-Forwarded-For 末段是负载均衡自己的 IP 就取倒数第二段，否则取末段
-    GW_LB_IP = google_compute_global_address.lb.address
+    SITE_BUCKET  = google_storage_bucket.site.name
+    SITE_DOMAIN  = var.site_domain
+    GW_BEHIND_LB = "0" # 直连 Cloud Run（域名映射）：X-Forwarded-For 末段就是客户端
   })
   # 隐私 v2：生效日、会话事件进 Pub/Sub、关掉开关 / 删除账户的人每天从 BigQuery 清理
   gateway_v2_env = {
@@ -81,8 +80,8 @@ resource "google_cloud_run_v2_service" "gateway" {
   name     = "${local.name}-gateway"
   project  = var.project_id
   location = var.region
-  # 入口：front_door = lb 时只接负载均衡；= run 时直接接公网（Cloud Run 域名映射，省掉负载均衡）
-  ingress             = var.front_door == "lb" ? "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" : "INGRESS_TRAFFIC_ALL"
+  # 入口直接接公网（Cloud Run 域名映射；2026-10-24 起没有负载均衡）。鉴权由网关自己的登录态负责
+  ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = var.deletion_protection
   # 入口只接负载均衡器；鉴权由网关自己的登录态负责，所以不做 IAM 调用校验
   # （比给 allUsers 授权干净：组织开了「域限制共享」也不受影响）
@@ -303,12 +302,14 @@ resource "google_cloud_run_v2_service" "worker" {
   labels              = local.labels
 
   template {
-    service_account                  = google_service_account.sa["worker"].email
-    max_instance_request_concurrency = 10
+    service_account = google_service_account.sa["worker"].email
+    # 每轮调度占两个库连接（账户锁 + 读写）：并发 2 × 2 = 4 ≤ 连接池 5。原先并发 10、池 3 时锁连接占满池子，
+    # 读写拿不到连接、30 秒后 PoolTimeout（2026-10-23 上午一小时 200 次）
+    max_instance_request_concurrency = 2
     timeout                          = "1800s" # 单个账户的夜扫最长 30 分钟
     scaling {
       min_instance_count = 0
-      max_instance_count = 3 # × 并发 10 = 30 个槽 ≥ 任务队列并发 20；× 连接池 3 = 9 个库连接
+      max_instance_count = 2 # × 并发 2 = 4 个槽 = 任务队列并发；× 连接池 5 = 10 个库连接
     }
     vpc_access {
       egress = "PRIVATE_RANGES_ONLY" # 只有内网（数据库私有 IP）走 VPC；外网直接出（省掉 Cloud NAT）
@@ -326,6 +327,7 @@ resource "google_cloud_run_v2_service" "worker" {
       dynamic "env" {
         for_each = merge(local.engine_env, {
           JOBLANDER_ROLE        = "worker"
+          JOBLANDER_DB_POOL     = "5"
           JOBLANDER_TASKS_QUEUE = google_cloud_tasks_queue.jobs.id
           JOBLANDER_WORKER_URL  = local.run_url.worker
           JOBLANDER_TASKS_SA    = google_service_account.sa["tasks"].email
@@ -454,8 +456,8 @@ resource "google_cloud_tasks_queue" "jobs" {
   project  = var.project_id
   location = var.region
   rate_limits {
-    max_dispatches_per_second = 5 # 夜扫削峰：同一时刻最多 20 个账户在跑
-    max_concurrent_dispatches = 20
+    max_dispatches_per_second = 5 # 夜扫削峰：同一时刻最多 4 个账户在跑（= worker 2 实例 × 并发 2），多的在队列里等
+    max_concurrent_dispatches = 4
   }
   retry_config {
     max_attempts = 1 # 失败的这一轮不重放：下一分钟的轮次自然补上

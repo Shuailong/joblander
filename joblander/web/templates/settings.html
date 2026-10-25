@@ -82,13 +82,13 @@
     <div class="meta">{{ _('用 Google 登录') }}</div></div>
     <a class="btn" href="/auth/logout">{{ icon("logout", 14) }}{{ _('退出登录') }}</a></div>
   <div class="row"><div class="body"><b>{{ _('AI 额度') }}</b>
-    <div class="meta"><span id="me-credit">—</span> ｜ {{ _('评分、定制简历、brief 等 AI 生成按实际用量扣；不够用可以申请追加。') }}</div>
+    <div class="meta"><span id="me-credit">—</span> ｜ {{ _('评分、定制简历、brief 等 AI 生成按实际用量扣。') }}</div>
     <div class="meter" id="me-meter"><i style="width:0"></i></div></div>
     <a class="btn" href="/_gw/account">{{ _('用量与额度记录') }}</a></div>
   <div class="row" id="me-pay" hidden><div class="body"><b>{{ _('付费续用') }}</b>
     <div class="meta" id="me-pay-meta"></div></div>
     <button class="btn pri" id="me-pay-btn">{{ _('去付款') }}</button></div>
-  <div class="row"><div class="body"><b>{{ _('申请更多额度') }}</b>
+  <div class="row" id="me-req-row"><div class="body"><b>{{ _('申请更多额度') }}</b>
     <div class="meta" id="me-req">{{ _('写几句你在用它做什么、哪里好用哪里不好用；批准后额度自动到账，并发邮件告诉你。') }}</div></div>
     <button class="btn" id="me-req-btn" onclick="dlg('dlg-credit')">{{ _('申请') }}</button></div>
   <div class="row" id="me-admin" hidden><div class="body"><b>{{ _('管理后台') }}</b>
@@ -110,6 +110,7 @@ jlMe.then(me => {
     document.getElementById('me-pay-meta').textContent = {{ _('{p} 一次，加 ${c} AI 额度。付款后一般 12 小时内开通，开通后发邮件告诉你。')|jsq }}
       .replace('{p}', me.pay.price).replace('{c}', me.pay.credit_usd);
     document.getElementById('me-pay-btn').onclick = () => jlPay(me.pay);
+    document.getElementById('me-req-row').hidden = true;    // 开放付费后不再受理免费申请
   }
   reqState(me.request);
 });

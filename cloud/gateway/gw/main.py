@@ -115,8 +115,12 @@ def build():
 
     async def on_low(email: str) -> None:
         u = store.get(email)                                    # 进发信队列，和别的信一起按每日上限发
-        store.enqueue_mail(email, "low_balance", store.mail_lang(email),
-                           {"balance": f"{max(u.balance_usd, 0) if u else 0:.2f}"})
+        bal = f"{max(u.balance_usd, 0) if u else 0:.2f}"
+        if settings.pay_on():                                   # 开放付费后：提醒信里给付费续用，不再提免费申请
+            store.enqueue_mail(email, "pay_offer", store.mail_lang(email),
+                               {"balance": bal, "price": settings.pay_price, "credit": f"{settings.pay_credit_usd:g}"})
+        else:
+            store.enqueue_mail(email, "low_balance", store.mail_lang(email), {"balance": bal})
 
     alerted: dict[str, float] = {}
 
