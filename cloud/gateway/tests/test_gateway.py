@@ -1772,3 +1772,16 @@ def test_client_ip_during_lb_to_direct_switch(monkeypatch):
     monkeypatch.setenv("GW_LB_IP", "35.241.14.247")
     assert client_ip(R("6.6.6.6, 1.2.3.4, 35.241.14.247")) == "1.2.3.4"
     assert client_ip(R("6.6.6.6, 5.6.7.8")) == "5.6.7.8"
+
+
+def test_cli_admin_text_prints_the_dashboard_as_plain_text(store, monkeypatch, capsys):
+    """浏览器不方便时用 gw.cli admin-text 看后台：数字同一套计算，没有脚本 / 样式 / 图表数据。"""
+    from gw import cli
+    monkeypatch.setenv("GW_DB", store.db.execute("PRAGMA database_list").fetchone()[2])
+    store.create("a@x.com", 2.0)
+    store.charge("a@x.com", "m-pro", 100, 10, 0.5)
+    store.record_payment("a@x.com", 9.0, "Stripe · $9")
+    cli.main(["admin-text"])
+    out = capsys.readouterr().out
+    assert "用户增长" in out and "付费人数（累计）" in out and "已开通" in out and "a•••@x.com" in out
+    assert "<script" not in out and "function" not in out and "chart-data" not in out

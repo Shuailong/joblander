@@ -15,6 +15,7 @@
                                （仅 Fly 形态）回收闲置机器（只删机器、留卷，回来时按原卷重新开通）；默认按 RECLAIM_IDLE_DAYS / RECLAIM_GHOST_DAYS
   mail-ready <email>...        给开通失败（如撞上机器上限）的人发「现在可以用了」，并把状态改回可重试
   mail-pay-offer [--send]      给余额低于提醒线的人发「额度快用完，可以付费续用」（默认只列名单；跳过管理员、已付费、已收过的）
+  admin-text                   把管理后台整页渲染成纯文本打印（浏览器不方便时看后台数据；数字与后台页面同一套计算）
 """
 
 from __future__ import annotations
@@ -111,6 +112,8 @@ def main(argv: list[str]) -> None:
         asyncio.run(_reset(store, args[0]))
     elif cmd == "reclaim":
         asyncio.run(_reclaim(store, args))
+    elif cmd == "admin-text":
+        print(_admin_text(store))
     elif cmd == "mail-pay-offer":
         _mail_pay_offer(store, send="--send" in args)
     elif cmd == "mail-ready":
@@ -124,6 +127,32 @@ def main(argv: list[str]) -> None:
             print(f"{e}: 已排进发信队列")
     else:
         print(__doc__)
+
+
+def _admin_text(store: Store) -> str:
+    """管理后台渲染成纯文本：去掉脚本 / 样式 / 图表数据，标签换成换行，表格单元格用 · 隔开。"""
+    import html as _html
+    import re
+    import time as _t
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from gw import admin
+    tz = os.environ.get("TIMEZONE", "Asia/Singapore")
+    month0 = datetime.now(ZoneInfo(tz)).replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    page = admin.render(store.admin_snapshot(_t.time() - admin.CHART_DAYS * 86400), low_usd=float(os.environ.get(
+        "LOW_BALANCE_USD", "0.5")), tz_name=tz, privacy_version="", budget=(store.spent_since(month0), float(
+            os.environ.get("MONTHLY_BUDGET_USD", "0"))), pay={"on": bool(os.environ.get("PAY_URL")),
+                                                              "price": os.environ.get("PAY_PRICE", ""),
+                                                              "credit_usd": float(os.environ.get("PAY_CREDIT_USD") or 0)},
+        ).body.decode()
+    page = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", page, flags=re.S)
+    page = re.sub(r'data-tip="[^"]*"', "", page)
+    page = re.sub(r"</t[dh]>", " · ", page)
+    page = re.sub(r"<(br|/tr|/p|/div|/h[1-6]|/li|/section)[^>]*>", "\n", page)
+    text = _html.unescape(re.sub(r"<[^>]+>", "", page))
+    lines = [re.sub(r"[ \t]+", " ", ln).strip(" ·") for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
 
 
 def _mail_pay_offer(store: Store, send: bool) -> None:
