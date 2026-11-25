@@ -809,7 +809,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                                flash=m if re.fullmatch(r"[a-z]{1,12}", m) else "", detail=d[:40],
                                models=settings.byok_models, searches=BYOK_FREE_SEARCHES)
         resp.headers["Cache-Control"] = "no-store"
-        resp.headers["Referrer-Policy"] = "no-referrer"
+        # 不能用 no-referrer：那样浏览器提交表单时带 Origin: null，同源检查会把用户自己的提交拒掉
+        resp.headers["Referrer-Policy"] = "same-origin"
         return resp
 
     @app.post("/_gw/byok")

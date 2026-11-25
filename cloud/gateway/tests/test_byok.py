@@ -66,7 +66,10 @@ def test_save_verifies_encrypts_and_never_echoes_key(store):
         run(FakeCipher().decrypt(row["ciphertext"], "b@x.com"))
     me = c.get("/_gw/me").json()
     assert me["byok"] == {"status": "active", "last4": "wxyz"} and OWN not in json.dumps(me)
-    assert c.get("/_gw/byok").headers["cache-control"] == "no-store"
+    page = c.get("/_gw/byok")
+    assert page.headers["cache-control"] == "no-store"
+    # no-referrer 会让浏览器的表单提交带 Origin: null → 被自己的同源检查拒（线上踩过）
+    assert page.headers["referrer-policy"] == "same-origin"
 
 
 def test_save_rejects_bad_keys_and_cross_origin(store):
