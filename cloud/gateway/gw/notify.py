@@ -173,6 +173,30 @@ _USER = {
                "<p>Joblander is built by one person, and paying users are what keep it going. If you'd rather not pay yet, "
                "you can still request free credit in the same place — and if anything isn't working, just reply to this email.</p>"),
     },
+    "service_restored": {
+        "zh": ("Joblander 的 AI 功能停了一段时间，现在已恢复",
+               "<p>你好，</p><p>坦白说一件事：11 月初起，Joblander 调用 OpenAI 用的密钥过期了，夜间搜岗、评分、公司尽调、"
+               "定制简历等 AI 功能一直失败，而我没有及时发现。这是我的疏忽，抱歉。</p>"
+               "<p>现在已经换上新的密钥，所有 AI 功能恢复正常。这段时间失败的调用<b>没有扣额度</b>，你的数据也都在。"
+               "今晚 02:30 的夜间搜岗会照常运行，明早就能在「新机会」里看到新岗位。</p>"
+               "<p>另外新增了一项：如果你有自己的 OpenAI API key，可以在「设置 › 账户」里填上，AI 调用就记在你自己的 OpenAI 账户上，"
+               "不扣 Joblander 的额度（key 加密保存，页面只显示末 4 位）。</p>"
+               "<p><a href='{url}' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
+               "border-radius:8px;text-decoration:none'>打开 Joblander</a></p>"
+               "<p>有任何问题、或者哪里不好用，<b>直接回复这封邮件</b>就能找到我。</p>"),
+        "en": ("Joblander's AI was down for a while — it's back now",
+               "<p>Hi,</p><p>An honest heads-up: from early November, the key Joblander uses to call OpenAI had expired, so "
+               "nightly lead search, scoring, company research and tailored resumes kept failing — and I didn't catch it in "
+               "time. That's on me, and I'm sorry.</p>"
+               "<p>A new key is in place and every AI feature works again. Failed calls during that time were <b>not charged</b>, "
+               "and your data is all there. Tonight's 02:30 lead search runs as usual, so new roles will be in New Leads tomorrow "
+               "morning.</p>"
+               "<p>Also new: if you have your own OpenAI API key, you can add it under Settings › Account and AI calls are billed "
+               "to your OpenAI account instead of your Joblander credit (stored encrypted; only the last 4 characters are ever shown).</p>"
+               "<p><a href='{url}' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
+               "border-radius:8px;text-decoration:none'>Open Joblander</a></p>"
+               "<p>Questions, or something not working? <b>Just reply to this email</b> — it comes straight to me.</p>"),
+    },
     "byok_invalid": {
         "zh": ("你填的 OpenAI API key 不能用了",
                "<p>你好，</p><p>你在 Joblander 填的自带 OpenAI API key（末 4 位 {last4}）刚被 OpenAI 拒绝了——"

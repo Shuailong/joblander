@@ -154,7 +154,7 @@ html[lang=zh] .eyebrow{letter-spacing:.2em}
 .news b{color:var(--ink);font-weight:600} .news .d{color:var(--ink-3);font-variant-numeric:tabular-nums;flex:none}
 .news .go{margin-left:auto;color:var(--ink-3);flex:none}
 .news .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}
-.news .dot.ok{background:#2E9E6B}.news .dot.warn{background:#D98A1C}
+.news .dot.ok,.news .dot.notice{background:#2E9E6B}.news .dot.warn{background:#D98A1C}
 .card h2{font-size:26px;font-weight:650;letter-spacing:-.02em;margin:0 0 6px}
 .card .sub{color:var(--ink-2);font-size:14.5px;margin:0 0 26px}
 .gbtn{display:flex;align-items:center;justify-content:center;gap:11px;height:48px;border-radius:11px;border:1px solid var(--line-strong);
@@ -957,7 +957,7 @@ def _analytics_choice(t: dict) -> str:
 
 NEWS_CSS = PRIVACY_CSS + """
 .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}
-.dot.ok{background:#2E9E6B}.dot.warn{background:#D98A1C}
+.dot.ok,.dot.notice{background:#2E9E6B}.dot.warn{background:#D98A1C}
 .item{padding:20px 0;border-top:1px solid var(--line)} .item:first-of-type{border-top:0}
 .item h2{display:flex;align-items:center;gap:10px;margin:4px 0 8px}
 .item time{color:var(--ink-3);font-size:13px;font-variant-numeric:tabular-nums}

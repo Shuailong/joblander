@@ -84,6 +84,7 @@ class Settings:
     byok_cipher: object | None = None
     byok_models: list = field(default_factory=lambda: ["gpt-5.6-sol", "gpt-5.6-luna"])   # 保存前验证这把 key 能用这些模型
     byok_http: object | None = None   # 验证 key 时问 OpenAI 用的客户端（测试里换成假的）
+    contact_email: str = ""      # 应用里「给作者发邮件」的地址（CONTACT_EMAIL，默认 = 反馈收件人）；空 = 不显示
 
     def pay_on(self) -> bool:
         return self.pay_url.startswith("https://") and bool(self.pay_price) and self.pay_credit_usd > 0
@@ -774,6 +775,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if settings.pay_on():
             out["pay"] = {"url": f"{settings.pay_url}?client_reference_id={pay_ref(user.email)}",
                           "price": settings.pay_price, "credit_usd": settings.pay_credit_usd}
+        if settings.contact_email:
+            out["contact"] = settings.contact_email
         if settings.byok_cipher is not None:         # 只给状态与末 4 位，密文不出网关
             row = store.byok_get(user.email)
             out["byok"] = {"status": row["status"], "last4": row["last4"]} if row else {"status": "none"}

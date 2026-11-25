@@ -1,6 +1,8 @@
 """界面英文表：键是中文原文（模板里 _() 包住的那句），值是英文。缺键回落中文。"""
 
 EN: dict[str, str] = {
+ '给作者发邮件': 'Email the developer',
+ '更习惯写邮件？直接发到': 'Prefer email? Write to',
  '自带 OpenAI API key': 'Your own OpenAI API key',
  '填上自己的 key，AI 记在你的 OpenAI 账户上，不扣额度。加密保存，网关本身解不开。': "Add your own key and AI is billed to your OpenAI account, not your credit. Stored encrypted; the web gateway itself can't decrypt it.",
  '正在使用你自己的 key（末 4 位 {k}）：AI 不扣额度。': 'Using your own key (ending in {k}): AI is not charged to your credit.',

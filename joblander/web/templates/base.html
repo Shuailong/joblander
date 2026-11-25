@@ -76,7 +76,8 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
   {% if features.drill %}<a role="menuitem" class="m-only{{ ' on' if nav=='drill' }}" href="/drill">{{ icon("swords", 16) }}{{ _('练兵场') }}</a>{% endif %}
   {% if cloud %}<a role="menuitem" class="m-only" href="#" onclick="dlg('dlg-feedback');return false">{{ icon("message", 16) }}{{ _('反馈') }}</a>
   {% else %}<a role="menuitem" class="m-only" href="https://github.com/Shuailong/joblander/issues" target="_blank">{{ icon("message", 16) }}{{ _('反馈') }}</a>{% endif %}
-  {% if cloud %}<a role="menuitem" href="/_gw/privacy" target="_blank">{{ icon("shield", 16) }}{{ _('隐私说明') }}</a>
+  {% if cloud %}<a role="menuitem" href="#" id="acct-mail" hidden>{{ icon("mail", 16) }}{{ _('给作者发邮件') }}</a>
+  <a role="menuitem" href="/_gw/privacy" target="_blank">{{ icon("shield", 16) }}{{ _('隐私说明') }}</a>
   <a role="menuitem" href="/_gw/news" target="_blank" id="menu-news">{{ icon("book", 16) }}{{ _('更新日志') }}<span class="newtag" id="menu-newtag" hidden>{{ _('新') }}</span></a>
   <a role="menuitem" href="/_gw/admin?lang={{ lang }}" id="acct-admin" hidden>{{ icon("gauge", 16) }}{{ _('管理后台') }}</a>{% endif %}
   <div class="mrow m-only"><span>{{ _('外观') }}</span>
@@ -97,6 +98,7 @@ try { var t = localStorage.getItem('jl_theme'); if (t === 'light' || t === 'dark
 <dialog id="dlg-feedback">
   <h3>✉ {{ _('反馈') }}</h3>
   <div class="note" style="margin:0 0 8px">{{ _('哪里不好用、出了什么错、想要什么功能，都可以写。会直接发到作者的邮箱，回复会发到你的登录邮箱。') }}</div>
+  <div class="note" id="fb-mail-row" style="margin:0 0 8px" hidden>{{ _('更习惯写邮件？直接发到') }} <a id="fb-mail" href="#"></a></div>
   <textarea id="fb-text" style="min-height:140px" placeholder="{{ _('写下你的反馈……（可以直接粘贴截图）') }}"></textarea>
   <div class="fb-shots" id="fb-shots"></div>
   <div class="dlg-ft">
@@ -226,6 +228,11 @@ jlMe.then(me => {
   $('acct-btn').title = me.email;
   $('acct-hd').textContent = me.email;
   $('acct-admin').hidden = !me.admin;
+  if (me.contact) {                                          // 给作者发邮件：账户菜单、反馈对话框、置顶公告里都有入口
+    const href = 'mailto:' + me.contact + '?subject=' + encodeURIComponent('Joblander');
+    $('acct-mail').href = href; $('acct-mail').hidden = false;
+    $('fb-mail').href = href; $('fb-mail').textContent = me.contact; $('fb-mail-row').hidden = false;
+  }
   $('acct-low').hidden = $('acct-lowtag').hidden = !me.low;
   // 网关的最新公告。不打扰：只在首页（指挥中心）放一张小卡片，看过（点详情 / 关掉 / 显示满 3 次）就不再出现；
   // 其他页面只在头像与菜单「更新日志」上留一个「新」。例外：故障进行中（warn）每页顶部都提示。
@@ -236,7 +243,7 @@ jlMe.then(me => {
     $('menu-news').addEventListener('click', markSeen);
     const kinds = {'new': {{ _('新功能')|jsq }}, 'better': {{ _('改进')|jsq }}, 'status': {{ _('服务状态')|jsq }}};
     const card = document.createElement('div');
-    card.className = 'newscard' + (N.tone === 'warn' ? ' warn' : '');
+    card.className = 'newscard' + (N.tone === 'warn' ? ' warn' : N.tone === 'notice' ? ' notice' : '');
     card.setAttribute('role', 'status');
     const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = kinds[N.kind] || {{ _('更新')|jsq }};
     const title = document.createElement('b'); title.textContent = N.title;
@@ -247,9 +254,16 @@ jlMe.then(me => {
     const x = document.createElement('button');
     x.type = 'button'; x.className = 'x'; x.setAttribute('aria-label', {{ _('关掉这条')|jsq }}); x.textContent = '×';
     x.onclick = () => { markSeen(); card.remove(); };
-    card.append(tag, title, when, a, x);
+    card.append(tag, title, when, a);
+    if (N.tone === 'notice' && me.contact) {                   // 置顶说明附一个直接写信的入口
+      const m = document.createElement('a');
+      m.href = 'mailto:' + me.contact + '?subject=' + encodeURIComponent('Joblander');
+      m.className = 'mail'; m.textContent = {{ _('给作者发邮件')|jsq }};
+      card.append(m);
+    }
+    card.append(x);
     const main = document.querySelector('.main');
-    if (N.tone === 'warn') {                                   // 故障进行中：每页顶部
+    if (N.tone === 'warn' || N.tone === 'notice') {            // 故障进行中 / 人人该知道的说明：每页顶部
       main.prepend(card);
     } else if (location.pathname === '/') {                    // 其他公告：只在首页、标题与概况之后
       const anchor = main.querySelector('h2');

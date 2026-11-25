@@ -102,6 +102,7 @@ def build():
         settings.byok_cipher = KmsCipher(byok_key)
         if os.environ.get("BYOK_MODELS"):
             settings.byok_models = [m.strip() for m in env("BYOK_MODELS").split(",") if m.strip()]
+    settings.contact_email = env("CONTACT_EMAIL", settings.feedback_to)
     if settings.mail_from:                   # 有了已验证域名，给管理员的通知也用它发
         settings.feedback_from = settings.mail_from
     if gcp() and not meter_only:

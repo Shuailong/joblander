@@ -2,7 +2,7 @@
 登录页卡片顶部与应用顶部横幅显示最新一条（SHOW_DAYS 天内）。
 
 加一条：在 NEWS 最前面插入，部署网关即可。正文是可信的 HTML（只有运营者写），可以用 <b> 与链接。
-kind：new（新功能）· better（改进）· status（服务状态）。tone 定圆点颜色：ok 绿 · warn 橙 · info 灰。
+kind：new（新功能）· better（改进）· status（服务状态）。tone 定圆点颜色：ok 绿 · warn 橙 · info 灰；notice（绿）= 已解决但人人该知道的事，应用里像 warn 一样每页置顶，关掉才消失。
 只写用户感知得到的变化，用用户的话说；后台、运维、内部重构不写。
 """
 
@@ -15,7 +15,7 @@ SHOW_DAYS = 14
 KINDS = {"new": ("新功能", "New"), "better": ("改进", "Improved"), "status": ("服务状态", "Status")}
 
 NEWS = [
-    {"date": "2026-11-25", "kind": "status", "tone": "ok",
+    {"date": "2026-11-25", "kind": "status", "tone": "notice",
      "zh": ("AI 功能已恢复；现在也可以自带 OpenAI key",
             "11 月初起，平台用来调用 OpenAI 的密钥过期了，夜间搜岗、评分、尽调、定制简历等 AI 功能一直失败，"
             "而我没有及时发现——这是我的问题，抱歉。现在已换上新的密钥，所有 AI 功能恢复正常；这段时间失败的调用都没有扣额度。<br><br>"

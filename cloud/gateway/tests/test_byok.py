@@ -251,3 +251,19 @@ def test_search_free_quota_for_byok_users_without_balance(store):
     store.byok_delete("a@x.com")                             # 没有 BYOK：余额 0 照旧拒
     _, key2 = store.create("c@x.com", 0.0)
     assert client.post("/v1/search", headers={"Authorization": f"Bearer {key2}"}, json={"query": "q"}).status_code == 400
+
+
+def test_contact_email_and_service_restored_mail(store):
+    from dataclasses import replace
+
+    from gw.notify import render_user
+    store.create("a@x.com", 2.0)
+    s = replace(SETTINGS, contact_email="dev@x.com")
+    c = TestClient(create_web_app(s, store, _fly([]), _upstream([])), base_url="https://app.test")
+    c.cookies.set("jl_session", make_session("s", "a@x.com"))
+    from gw.pages import PRIVACY_VERSION
+    store.consent("a@x.com", PRIVACY_VERSION)
+    assert c.get("/_gw/me").json()["contact"] == "dev@x.com"
+    for lg in ("zh", "en", None):
+        subject, body = render_user("service_restored", lg, email="a@x.com")
+        assert subject and "{" not in body

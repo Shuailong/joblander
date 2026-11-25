@@ -15,6 +15,7 @@
                                （仅 Fly 形态）回收闲置机器（只删机器、留卷，回来时按原卷重新开通）；默认按 RECLAIM_IDLE_DAYS / RECLAIM_GHOST_DAYS
   mail-ready <email>...        给开通失败（如撞上机器上限）的人发「现在可以用了」，并把状态改回可重试
   mail-pay-offer [--send]      给余额低于提醒线的人发「额度快用完，可以付费续用」（默认只列名单；跳过管理员、已付费、已收过的）
+  mail-notice KIND [--send]    给所有注册用户（不含管理员、已收过这封的）发一封通知，如 service_restored；默认只列名单
   admin-text                   把管理后台整页渲染成纯文本打印（浏览器不方便时看后台数据；数字与后台页面同一套计算）
 """
 
@@ -116,6 +117,8 @@ def main(argv: list[str]) -> None:
         print(_admin_text(store))
     elif cmd == "mail-pay-offer":
         _mail_pay_offer(store, send="--send" in args)
+    elif cmd == "mail-notice" and args:
+        _mail_notice(store, args[0], send="--send" in args)
     elif cmd == "mail-ready":
         for e in args:
             u = store.get(e)
@@ -173,6 +176,24 @@ def _mail_pay_offer(store: Store, send: bool) -> None:
             store.enqueue_mail(u.email, "pay_offer", lg, {"balance": f"{max(u.balance_usd, 0):.2f}",
                                                           "price": price, "credit": f"{float(credit):g}"})
     print(f"共 {len(todo)} 人" + ("，已排进发信队列" if send else "（演练：没发；加 --send 才发）"))
+
+
+def _mail_notice(store: Store, kind: str, send: bool) -> None:
+    """全体注册用户一封通知（进发信队列，按每日上限陆续发）。默认只列名单，--send 才排队。"""
+    from gw.notify import _USER
+    if kind not in _USER:
+        raise SystemExit(f"没有这种信：{kind}")
+    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+    sent = {r[0] for r in store.db.execute("SELECT DISTINCT to_email FROM mail_queue WHERE kind=?", (kind,))}
+    todo = [u for u in store.all() if u.email not in admins | sent]
+    langs = {"zh": 0, "en": 0, None: 0}
+    for u in todo:
+        lg = store.mail_lang(u.email)
+        langs[lg if lg in ("zh", "en") else None] += 1
+        if send:
+            store.enqueue_mail(u.email, kind, lg)
+    print(f"共 {len(todo)} 人（中文 {langs['zh']} · 英文 {langs['en']} · 中英都放 {langs[None]}）"
+          + ("，已排进发信队列" if send else "（演练：没发；加 --send 才发）"))
 
 
 def _mail_invited(langs: dict[str, str | None], store: Store) -> None:
