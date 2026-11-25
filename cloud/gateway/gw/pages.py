@@ -429,7 +429,7 @@ async function wake(){
     const r = await fetch(location.href, {cache: 'no-store', credentials: 'same-origin', headers: {'x-jl-wait': '1'}});
     if (r.ok || r.status < 500) {
       document.getElementById('title').textContent = LANDED;
-      setTimeout(() => location.replace(location.href), 350);
+      setTimeout(() => location.reload(), 350);   // 不能 location.replace(location.href)：地址带 #（如 /settings#account）时只算页内跳转，不会重新加载
       return;
     }
   } catch (e) {}
