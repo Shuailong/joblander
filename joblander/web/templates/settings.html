@@ -81,7 +81,10 @@
   <div class="row"><div class="body"><b id="me-email">—</b>
     <div class="meta">{{ _('用 Google 登录') }}</div></div>
     <a class="btn" href="/auth/logout">{{ icon("logout", 14) }}{{ _('退出登录') }}</a></div>
-  <div class="row"><div class="body"><b>{{ _('AI 额度') }}</b>
+  <div class="row" id="me-plan" hidden><div class="body"><b>{{ _('套餐') }}</b>
+    <div class="meta" id="me-plan-meta"></div>
+    <div id="me-plan-btns" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div></div></div>
+  <div class="row" id="me-credit-row"><div class="body"><b>{{ _('AI 额度') }}</b>
     <div class="meta"><span id="me-credit">—</span> ｜ {{ _('评分、定制简历、brief 等 AI 生成按实际用量扣。') }}</div>
     <div class="meter" id="me-meter"><i style="width:0"></i></div></div>
     <a class="btn" href="/_gw/account">{{ _('用量与额度记录') }}</a></div>
@@ -108,6 +111,36 @@ jlMe.then(me => {
   m.firstElementChild.style.width = (me.credit_usd > 0 ? Math.min(100, me.balance_usd / me.credit_usd * 100) : 0) + '%';
   m.classList.toggle('low', me.low);
   document.getElementById('me-admin').hidden = !me.admin;
+  if (me.plan) {                                             // 订阅模式：套餐替代额度、付费续用与额度申请
+    ['me-credit-row', 'me-pay', 'me-req-row'].forEach(id => { const e = document.getElementById(id); if (e) e.hidden = true; });
+    const P = me.plan, row = document.getElementById('me-plan'), meta = document.getElementById('me-plan-meta');
+    const btns = document.getElementById('me-plan-btns'), day = ts => new Date(ts * 1000).toLocaleDateString();
+    const names = {pro: 'Pro', byok: {{ _('自带 key')|jsq }}, founding: {{ _('创始用户')|jsq }}};
+    row.hidden = false;
+    if (P.state === 'trial') meta.textContent = {{ _('免费试用中，还剩 {n} 天（到 {d}）。之后订阅才能继续用 AI 与夜间搜岗。')|jsq }}
+      .replace('{n}', P.days_left).replace('{d}', day(P.until));
+    else if (P.state === 'admin') meta.textContent = {{ _('管理员：不受限制。')|jsq }};
+    else if (P.state === 'expired') { meta.textContent = {{ _('免费试用已结束：AI 与夜间搜岗暂停，数据照常可看、可导出。订阅后立即恢复。')|jsq }}; meta.style.color = 'var(--red)'; }
+    else meta.textContent = {{ _('{name}：已付到 {d}，到期自动续费，随时可取消。')|jsq }}.replace('{name}', names[P.state]).replace('{d}', day(P.until));
+    const desc = {pro: {{ _('Pro · {p}/月 · AI 由 Joblander 提供')|jsq }}, byok: {{ _('自带 key · {p}/月 · 用你的 OpenAI key，不限用量')|jsq }},
+                  founding: {{ _('创始用户 · {p}/月 · 同 Pro，价格锁定，限前 20 位')|jsq }}};
+    if (!['pro', 'byok', 'founding', 'admin'].includes(P.state)) {
+      ['founding', 'pro', 'byok'].forEach(k => {
+        if (!P.links[k]) return;
+        const b = document.createElement('button');
+        b.className = 'btn' + (k === 'founding' ? ' pri' : ''); b.type = 'button';
+        b.textContent = desc[k].replace('{p}', P.prices[k]);
+        b.onclick = () => { try { fetch('/_gw/pay-click', {method: 'POST', keepalive: true}); } catch (e) {}
+          window.open(P.links[k], '_blank', 'noopener'); toast({{ _('付款完成后几秒内自动开通，会发邮件告诉你')|jsq }}); };
+        btns.append(b);
+      });
+    }
+    if (P.portal) {
+      const a = document.createElement('a');
+      a.className = 'btn'; a.href = P.portal; a.target = '_blank'; a.rel = 'noopener'; a.textContent = {{ _('管理订阅（改卡 / 取消）')|jsq }};
+      btns.append(a);
+    }
+  }
   if (me.byok) {                                             // 网关配了 BYOK 才有这一项
     document.getElementById('me-byok').hidden = false;
     const st = me.byok.status, meta = document.getElementById('me-byok-meta');

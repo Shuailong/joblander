@@ -69,6 +69,7 @@ locals {
     RESEND_API_KEY                = "resend-api-key"
     MODEL_PRICES                  = "model-prices"
     JOBLANDER_LOG_SALT            = "log-salt"
+    STRIPE_WEBHOOK_SECRET         = "stripe-webhook-secret" # 订阅：Stripe webhook 验签（见 gw/plans.py）
   }
   vpc_egress = {
     network    = google_compute_network.vpc.id

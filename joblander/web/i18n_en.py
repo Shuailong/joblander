@@ -1,6 +1,21 @@
 """界面英文表：键是中文原文（模板里 _() 包住的那句），值是英文。缺键回落中文。"""
 
 EN: dict[str, str] = {
+ '套餐': 'Plan',
+ '自带 key': 'Own key',
+ '创始用户': 'Founding member',
+ '免费试用中，还剩 {n} 天（到 {d}）。之后订阅才能继续用 AI 与夜间搜岗。': 'Free trial: {n} day(s) left (until {d}). After that, subscribe to keep AI and the nightly lead search running.',
+ '管理员：不受限制。': 'Admin: no limits.',
+ '免费试用已结束：AI 与夜间搜岗暂停，数据照常可看、可导出。订阅后立即恢复。': 'Your free trial has ended: AI and the nightly lead search are paused; your data can still be viewed and exported. Subscribing restores everything right away.',
+ '{name}：已付到 {d}，到期自动续费，随时可取消。': '{name}: paid through {d}, renews automatically, cancel any time.',
+ 'Pro · {p}/月 · AI 由 Joblander 提供': 'Pro · {p}/month · AI provided by Joblander',
+ '自带 key · {p}/月 · 用你的 OpenAI key，不限用量': 'Own key · {p}/month · your OpenAI key, no usage limit',
+ '创始用户 · {p}/月 · 同 Pro，价格锁定，限前 20 位': 'Founding member · {p}/month · same as Pro, price locked, first 20 only',
+ '付款完成后几秒内自动开通，会发邮件告诉你': "It activates a few seconds after payment, and we'll email you",
+ '管理订阅（改卡 / 取消）': 'Manage subscription (card / cancel)',
+ '免费试用已结束——AI 与夜间搜岗暂停，数据都在。': 'Your free trial has ended: AI and the nightly lead search are paused; your data is all there.',
+ '免费试用还剩 {n} 天。': 'Free trial: {n} day(s) left.',
+ '订阅': 'Subscribe',
  '给作者发邮件': 'Email the developer',
  '更习惯写邮件？直接发到': 'Prefer email? Write to',
  '自带 OpenAI API key': 'Your own OpenAI API key',

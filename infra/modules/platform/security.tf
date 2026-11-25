@@ -149,7 +149,7 @@ resource "google_service_account_iam_member" "worker_acts_as_tasks" {
 
 locals {
   external_secrets = ["openai-api-key", "tavily-api-key", "google-oauth-client-id",
-  "google-oauth-client-secret", "resend-api-key", "model-prices", "openai-admin-key"]
+  "google-oauth-client-secret", "resend-api-key", "model-prices", "openai-admin-key", "stripe-webhook-secret"]
   generated_secrets = ["session-secret", "tenant-token-secret", "log-salt", "db-gateway-password",
   "db-engine-owner-password", "db-engine-app-password"]
   secret_access = {

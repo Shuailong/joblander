@@ -85,6 +85,18 @@ class Settings:
     byok_models: list = field(default_factory=lambda: ["gpt-5.6-sol", "gpt-5.6-luna"])   # 保存前验证这把 key 能用这些模型
     byok_http: object | None = None   # 验证 key 时问 OpenAI 用的客户端（测试里换成假的）
     contact_email: str = ""      # 应用里「给作者发邮件」的地址（CONTACT_EMAIL，默认 = 反馈收件人）；空 = 不显示
+    # 订阅（见 gw/plans.py）：三个 Stripe 付款链接都配了才启用，替代额度包
+    trial_days: float = 7
+    stripe_links: dict = field(default_factory=dict)     # {"pro": url, "byok": url, "founding": url}
+    plan_amounts: dict = field(default_factory=lambda: {"pro": 1200, "byok": 900, "founding": 500})   # 每月美分
+    founding_limit: int = 20     # 创始价只给前这么多位
+    stripe_portal: str = ""      # Stripe 客户门户的登录链接（改卡、取消订阅）
+    stripe_webhook_secret: str = ""
+    fair_use_usd: float = 10.0   # 平台 AI 每 30 天的合理用量上限（自带 key 不算）
+    search_daily: int = 50
+
+    def sub_on(self) -> bool:
+        return all(str(self.stripe_links.get(p, "")).startswith("https://") for p in ("pro", "byok", "founding"))
 
     def pay_on(self) -> bool:
         return self.pay_url.startswith("https://") and bool(self.pay_price) and self.pay_credit_usd > 0
@@ -376,6 +388,8 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         只做幂等的事（发已排队的信、到点的汇总），谁叫都无害。"""
         if digest_on():
             await digest_check()
+        if leading():
+            trial_mail_check()
         if not mail_on():
             return {"ok": True}
         ensure_mail_worker()
@@ -585,7 +599,7 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                                                                 email=html.escape(email))}</p>",
                          lang=lg)
         if not store.get(email):
-            store.create(email, settings.free_credit_usd)
+            store.create(email, settings.free_credit_usd, settings.trial_days)
         store.set_lang(email, lang(request))
         note_geo(email, request)
         store.note_source(email, read_source(request.cookies.get(SRC_COOKIE)))
@@ -777,12 +791,78 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
                           "price": settings.pay_price, "credit_usd": settings.pay_credit_usd}
         if settings.contact_email:
             out["contact"] = settings.contact_email
+        if settings.sub_on():                        # 订阅模式：不再有额度包与「额度偏低」
+            out.pop("pay", None)
+            out["low"] = False
+            out["plan"] = plan_state(user)
         if settings.byok_cipher is not None:         # 只给状态与末 4 位，密文不出网关
             row = store.byok_get(user.email)
             out["byok"] = {"status": row["status"], "last4": row["last4"]} if row else {"status": "none"}
             if row and row["status"] == "active":
                 out["low"] = False                   # 用自己的 key：额度多少不影响 AI，不提醒
         return out
+
+    # ---------- 订阅（见 gw/plans.py）----------
+
+    def plan_state(user: User) -> dict:
+        from gw import plans
+        acc = plans.access(user, settings.admins)
+        ref = pay_ref(user.email)
+        links = {p: f"{u}?client_reference_id={ref}" for p, u in settings.stripe_links.items()}
+        if store.plan_count("founding") >= settings.founding_limit and user.plan != "founding":
+            links.pop("founding", None)                  # 创始价名额满了
+        left = max(0.0, (acc.until or 0) - time.time()) / 86400 if acc.until else None
+        return {"state": acc.state, "until": acc.until, "days_left": None if left is None else int(left + 0.999),
+                "links": links, "prices": {p: f"${c / 100:g}" for p, c in settings.plan_amounts.items()},
+                "portal": settings.stripe_portal if user.stripe_customer else "",
+                "fair_use_usd": settings.fair_use_usd}
+
+    def who_by_ref(ref: str) -> User | None:
+        if not ref.startswith("jl-"):
+            return None
+        return next((u for u in store.all() if hmac.compare_digest(pay_ref(u.email), ref)), None)
+
+    @app.post("/_gw/stripe/webhook")
+    async def stripe_webhook(request: Request):
+        """Stripe 回调：只认签名对的；处理出错回 500 让 Stripe 重发（事件处理成功才记下，见 plans.handle）。"""
+        from gw import plans
+        payload = await request.body()
+        if not plans.verify(payload, request.headers.get("stripe-signature") or "", settings.stripe_webhook_secret):
+            return Response(status_code=400)
+        try:
+            event = json.loads(payload)
+            out = plans.handle(event, store, who_by_ref=who_by_ref, amounts=settings.plan_amounts)
+        except Exception:                                    # noqa: BLE001
+            log.exception("stripe webhook failed")
+            return Response(status_code=500)
+        log.info("stripe %s: %s", event.get("type"), out)
+        if out.startswith("subscribed"):
+            obj = (event.get("data") or {}).get("object") or {}
+            u = who_by_ref(obj.get("client_reference_id") or "") or store.get(
+                ((obj.get("customer_details") or {}).get("email") or "").lower())
+            if u and settings.mail_from:
+                store.enqueue_mail(u.email, "subscribed", store.mail_lang(u.email), {"plan": out.split()[-1]})
+        return {"ok": True}
+
+    def trial_mail_check() -> None:
+        """试用快到期（剩 2 天内）与刚到期（1 天内）各提醒一次；订了的人不发。每小时最多看一次。"""
+        if not (settings.sub_on() and settings.mail_from):
+            return
+        hour = time.strftime("%Y%m%d%H")
+        if store.get_kv("trial_mail_hour") == hour:
+            return
+        store.set_kv("trial_mail_hour", hour)
+        now = time.time()
+        sent = {(r[0], r[1]) for r in store.db.execute(
+            "SELECT to_email, kind FROM mail_queue WHERE kind IN ('trial_ending', 'trial_ended')")}
+        for u in store.all():
+            if u.email in settings.admins or not u.trial_until or (u.plan_until and u.plan_until > now):
+                continue
+            kind = ("trial_ending" if now < u.trial_until <= now + 2 * 86400
+                    else "trial_ended" if u.trial_until <= now < u.trial_until + 86400 else None)
+            if kind and (u.email, kind) not in sent:
+                days = max(1, int((u.trial_until - now) / 86400 + 0.999))
+                store.enqueue_mail(u.email, kind, store.mail_lang(u.email), {"days": days})
 
     # ---------- 自带 OpenAI key（BYOK）----------
     # 表单提交一律要求同源 Origin（比别处严：这里改的是付钱的凭据，不接受缺 Origin 的请求）
@@ -886,7 +966,7 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
             return Response(status_code=401)
         if not same_origin(request):
             return Response(status_code=403)
-        if settings.pay_on():                                   # 开放付费后不再受理免费申请（验证真实付费意愿）
+        if settings.pay_on() or settings.sub_on():              # 开放付费 / 订阅后不再受理免费申请
             return {"error": "closed"}
         form = await request.form()
         message = str(form.get("message") or "").strip()[:3000]

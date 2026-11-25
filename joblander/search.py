@@ -119,6 +119,10 @@ def _gateway(query: str, url: str, max_results: int = 6) -> list[dict[str, str]]
         body = e.read().decode(errors="replace")
         if "platform_budget" in body:
             raise SearchError("搜索暂停：平台本月的 AI 预算已用完，运营方已收到通知") from e
+        if "plan_required" in body:
+            raise SearchError("搜索暂停：免费试用已结束，订阅后继续（设置 › 账户）") from e
+        if "search_daily" in body:
+            raise SearchError("今天的搜索次数用完了，明天再试") from e
         if "budget" in body.lower():
             raise SearchError("AI 额度已用完——搜索暂停") from e
         raise SearchError(f"搜索网关 {e.code}: {body[:200]}") from e

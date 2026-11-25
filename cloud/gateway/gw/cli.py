@@ -15,6 +15,7 @@
                                （仅 Fly 形态）回收闲置机器（只删机器、留卷，回来时按原卷重新开通）；默认按 RECLAIM_IDLE_DAYS / RECLAIM_GHOST_DAYS
   mail-ready <email>...        给开通失败（如撞上机器上限）的人发「现在可以用了」，并把状态改回可重试
   mail-pay-offer [--send]      给余额低于提醒线的人发「额度快用完，可以付费续用」（默认只列名单；跳过管理员、已付费、已收过的）
+  trial-start [DAYS]           新收费上线：还没有试用期的老用户从现在起给 DAYS 天（默认 7）试用；已有的不动
   mail-notice KIND [--send]    给所有注册用户（不含管理员、已收过这封的）发一封通知，如 service_restored；默认只列名单
   admin-text                   把管理后台整页渲染成纯文本打印（浏览器不方便时看后台数据；数字与后台页面同一套计算）
 """
@@ -117,6 +118,11 @@ def main(argv: list[str]) -> None:
         print(_admin_text(store))
     elif cmd == "mail-pay-offer":
         _mail_pay_offer(store, send="--send" in args)
+    elif cmd == "trial-start":
+        import time as _t
+        days = float(args[0]) if args else 7.0
+        n = store.start_trials(_t.time() + days * 86400)
+        print(f"给 {n} 位老用户开了 {days:g} 天试用")
     elif cmd == "mail-notice" and args:
         _mail_notice(store, args[0], send="--send" in args)
     elif cmd == "mail-ready":
@@ -190,8 +196,10 @@ def _mail_notice(store: Store, kind: str, send: bool) -> None:
     for u in todo:
         lg = store.mail_lang(u.email)
         langs[lg if lg in ("zh", "en") else None] += 1
-        if send:
-            store.enqueue_mail(u.email, kind, lg)
+        if send:                                            # 信里要写「还剩几天试用」的，按各人的试用期算
+            import time as _t
+            days = max(1, int(((u.trial_until or _t.time()) - _t.time()) / 86400 + 0.999))
+            store.enqueue_mail(u.email, kind, lg, {"days": days})
     print(f"共 {len(todo)} 人（中文 {langs['zh']} · 英文 {langs['en']} · 中英都放 {langs[None]}）"
           + ("，已排进发信队列" if send else "（演练：没发；加 --send 才发）"))
 

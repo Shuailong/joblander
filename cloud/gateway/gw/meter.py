@@ -10,6 +10,8 @@
 - 自带 key（BYOK，见 gw/byok.py）：这个账户填了自己的 OpenAI key 就用他的 key 转发，不看余额、不受平台预算熔断、
   记 token 但记账 $0；他的 key 失效 / 没钱时回 byok_invalid / byok_quota（引擎据此提示他去换 key），
   不告警运营者，也不悄悄改用平台 key。搜索仍用平台的 Tavily：有余额照常扣，余额用完的 BYOK 用户每天免费 BYOK_FREE_SEARCHES 次
+- 订阅模式（subscription 配了，见 gw/plans.py）：不再看余额，按试用 / 订阅判断——到期回 plan_required；
+  byok 套餐没填 key 回 byok_required；平台 AI 每 30 天超过合理用量回 fair_use；搜索每天最多 search_daily 次
 """
 
 from __future__ import annotations
@@ -50,6 +52,10 @@ def byok_status_of(status: int, body: bytes | dict | None) -> str | None:
     return None
 
 
+SUB_MSG = {"plan_required": "Your free trial has ended. Subscribe under Settings > Account to keep using AI; your data is all still there.",
+           "byok_required": "Your plan uses your own OpenAI API key. Add it under Settings > Account.",
+           "fair_use": "You've reached this month's fair-use limit for platform AI. Add your own OpenAI key under Settings > Account, or reply to any Joblander email."}
+
 BYOK_MSG = {"invalid": "Your own OpenAI API key was rejected (invalid, expired or revoked). Update it in Settings > Account.",
             "quota": "Your own OpenAI account has run out of credit. Top it up on OpenAI, or remove the key to use JobLander credit.",
             "unavailable": "Could not unlock your saved API key right now; try again in a minute."}
@@ -88,10 +94,26 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
                      monthly_budget_usd: float = 0.0,
                      on_budget: Callable[[float, float, float], Awaitable[None]] | None = None,
                      openai_admin_key: str = "", byok=None,
-                     on_byok: Callable[[str, str], Awaitable[None]] | None = None) -> FastAPI:
+                     on_byok: Callable[[str, str], Awaitable[None]] | None = None,
+                     subscription: dict | None = None) -> FastAPI:
     """trust_tenant_header（GCP 形态）：调用方只可能是引擎 / 任务服务（Cloud Run IAM 保证），
     它们在 X-Joblander-Tenant 里指明账户；Fly 形态按每台机器的计量子 key 认人。"""
     app = FastAPI(title="joblander-meter")
+    sub = subscription            # {"admins": set, "fair_use_usd": float, "search_daily": int}；None = 旧的额度模式
+
+    def sub_gate(user, own: bool) -> JSONResponse | None:
+        """订阅模式下这次调用放不放行（own = 走他自己的 key）。"""
+        from gw.plans import access
+        acc = access(user, sub["admins"])
+        if not acc.active:
+            return _reject(SUB_MSG["plan_required"], 400, "plan_required")
+        if own:
+            return None
+        if not acc.platform_ai:
+            return _reject(SUB_MSG["byok_required"], 400, "byok_required")
+        if acc.state != "admin" and store.spent_by(user.email, time.time() - 30 * 86400) >= sub["fair_use_usd"]:
+            return _reject(SUB_MSG["fair_use"], 400, "fair_use")
+        return None
 
     @app.get("/healthz")
     async def healthz():
@@ -215,7 +237,14 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
         if not tavily_key:
             return _reject("search not configured", 503)
         free = False
-        if user.balance_usd <= 0:
+        if sub is not None:
+            from gw.plans import access
+            if not access(user, sub["admins"]).active:
+                return _reject(SUB_MSG["plan_required"], 400, "plan_required")
+            used = sum(1 for u in store.usage_since(user.email, time.time() - 86400) if u["model"] == "search:tavily")
+            if used >= sub["search_daily"]:
+                return _reject("Daily search limit reached; try again tomorrow", 400, "search_daily")
+        elif user.balance_usd <= 0:
             if (store.byok_get(user.email) or {}).get("status") != "active" or byok is None:
                 return _reject(f"Budget has been exceeded: balance {user.balance_usd:.4f} USD",
                                400, "budget_exceeded")
@@ -271,7 +300,12 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
             return _reject(BYOK_MSG["unavailable"], 503, "byok_unavailable")
         if state in ("invalid", "quota"):            # 他的 key 还没处理好：照样拒，不悄悄改扣平台额度
             return _reject(BYOK_MSG[state], 400, f"byok_{state}")
-        if own is None:
+        if sub is not None:
+            if gate := sub_gate(user, own is not None):
+                return gate
+            if own is None and (stop := paused()):
+                return stop
+        elif own is None:
             if user.balance_usd <= 0:
                 return _reject(f"Budget has been exceeded: balance {user.balance_usd:.4f} USD",
                                400, "budget_exceeded")

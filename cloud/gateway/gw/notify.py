@@ -174,28 +174,70 @@ _USER = {
                "you can still request free credit in the same place — and if anything isn't working, just reply to this email.</p>"),
     },
     "service_restored": {
-        "zh": ("Joblander 的 AI 功能停了一段时间，现在已恢复",
+        "zh": ("Joblander 的 AI 已恢复，另有收费方式的变化",
                "<p>你好，</p><p>坦白说一件事：11 月初起，Joblander 调用 OpenAI 用的密钥过期了，夜间搜岗、评分、公司尽调、"
                "定制简历等 AI 功能一直失败，而我没有及时发现。这是我的疏忽，抱歉。</p>"
-               "<p>现在已经换上新的密钥，所有 AI 功能恢复正常。这段时间失败的调用<b>没有扣额度</b>，你的数据也都在。"
-               "今晚 02:30 的夜间搜岗会照常运行，明早就能在「新机会」里看到新岗位。</p>"
-               "<p>另外新增了一项：如果你有自己的 OpenAI API key，可以在「设置 › 账户」里填上，AI 调用就记在你自己的 OpenAI 账户上，"
-               "不扣 Joblander 的额度（key 加密保存，页面只显示末 4 位）。</p>"
-               "<p><a href='{url}' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
-               "border-radius:8px;text-decoration:none'>打开 Joblander</a></p>"
+               "<p>现在已经换上新的密钥，所有 AI 功能恢复正常。这段时间失败的调用<b>没有扣费</b>，你的数据也都在。</p>"
+               "<p><b>收费方式也改了：</b>额度包不再使用，改成按月订阅、随时取消。为了补偿这次中断，"
+               "<b>你从今天起有 {days} 天完整的免费试用</b>，之后可以选：</p>"
+               "<ul><li><b>Pro · $12/月</b>：全部功能，AI 由 Joblander 提供</li>"
+               "<li><b>自带 key · $9/月</b>：全部功能，AI 用你自己的 OpenAI API key，不限用量</li>"
+               "<li><b>创始用户 · $5/月</b>：和 Pro 一样，价格长期锁定，只给前 20 位</li></ul>"
+               "<p>试用结束不订阅也没关系：你的数据会一直在，可以查看和导出，只是 AI 和夜间搜岗会暂停。</p>"
+               "<p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>打开 Joblander</a></p>"
                "<p>有任何问题、或者哪里不好用，<b>直接回复这封邮件</b>就能找到我。</p>"),
-        "en": ("Joblander's AI was down for a while — it's back now",
+        "en": ("Joblander's AI is back, plus a change to pricing",
                "<p>Hi,</p><p>An honest heads-up: from early November, the key Joblander uses to call OpenAI had expired, so "
-               "nightly lead search, scoring, company research and tailored resumes kept failing — and I didn't catch it in "
+               "nightly lead search, scoring, company research and tailored resumes kept failing, and I didn't catch it in "
                "time. That's on me, and I'm sorry.</p>"
-               "<p>A new key is in place and every AI feature works again. Failed calls during that time were <b>not charged</b>, "
-               "and your data is all there. Tonight's 02:30 lead search runs as usual, so new roles will be in New Leads tomorrow "
-               "morning.</p>"
-               "<p>Also new: if you have your own OpenAI API key, you can add it under Settings › Account and AI calls are billed "
-               "to your OpenAI account instead of your Joblander credit (stored encrypted; only the last 4 characters are ever shown).</p>"
-               "<p><a href='{url}' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;"
-               "border-radius:8px;text-decoration:none'>Open Joblander</a></p>"
-               "<p>Questions, or something not working? <b>Just reply to this email</b> — it comes straight to me.</p>"),
+               "<p>A new key is in place and every AI feature works again. Failed calls were <b>not charged</b>, and your "
+               "data is all there.</p>"
+               "<p><b>Pricing is changing too:</b> credit packs are replaced by a monthly subscription you can cancel any time. "
+               "To make up for the outage, <b>you get a full {days}-day free trial starting today</b>. After that you can pick:</p>"
+               "<ul><li><b>Pro · $12/month</b>: everything, AI provided by Joblander</li>"
+               "<li><b>Own key · $9/month</b>: everything, AI runs on your own OpenAI API key with no usage limit</li>"
+               "<li><b>Founding member · $5/month</b>: same as Pro, price locked in, first 20 people only</li></ul>"
+               "<p>If you don't subscribe, that's fine: your data stays, and you can view and export it; only AI and the "
+               "nightly lead search pause.</p>"
+               "<p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Open Joblander</a></p>"
+               "<p>Questions, or something not working? <b>Just reply to this email</b>; it comes straight to me.</p>"),
+    },
+    "trial_ending": {
+        "zh": ("你的 Joblander 免费试用还剩 {days} 天",
+               "<p>你好，</p><p>你的 Joblander 免费试用还剩 <b>{days} 天</b>。之后想继续用 AI 和夜间搜岗，可以在「设置 › 账户」订阅："
+               "Pro $12/月，或自带 OpenAI key $9/月，随时取消。</p>"
+               "<p>不订阅也没关系，数据会一直在，可以查看和导出。</p>"
+               "<p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>去订阅</a></p>"
+               "<p>觉得哪里不值这个价、或者有问题，直接回复这封邮件告诉我。</p>"),
+        "en": ("Your Joblander trial ends in {days} day(s)",
+               "<p>Hi,</p><p>Your Joblander free trial ends in <b>{days} day(s)</b>. To keep AI and the nightly lead search "
+               "running after that, subscribe under Settings › Account: Pro $12/month, or $9/month with your own OpenAI key. "
+               "Cancel any time.</p><p>If you don't, your data stays and you can still view and export it.</p>"
+               "<p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Subscribe</a></p>"
+               "<p>If it doesn't feel worth it, or something isn't working, just reply and tell me.</p>"),
+    },
+    "trial_ended": {
+        "zh": ("你的 Joblander 免费试用已结束",
+               "<p>你好，</p><p>你的 Joblander 免费试用今天结束了，AI 和夜间搜岗已暂停。你的数据都在，可以照常查看和导出。</p>"
+               "<p>想继续用，可以在「设置 › 账户」订阅：Pro $12/月，或自带 OpenAI key $9/月，随时取消。</p>"
+               "<p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>去订阅</a></p>"
+               "<p>如果没打算继续，能回复一句原因吗？哪怕一个词也对我很有用。</p>"),
+        "en": ("Your Joblander trial has ended",
+               "<p>Hi,</p><p>Your Joblander free trial ended today, so AI and the nightly lead search are paused. Your data is "
+               "all there and you can still view and export it.</p>"
+               "<p>To keep going, subscribe under Settings › Account: Pro $12/month, or $9/month with your own OpenAI key. "
+               "Cancel any time.</p><p><a href='{url}/settings#account' style='display:inline-block;background:#0C7A68;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Subscribe</a></p>"
+               "<p>If you're not planning to continue, would you reply with the reason? Even one word helps a lot.</p>"),
+    },
+    "subscribed": {
+        "zh": ("订阅已开通，谢谢你",
+               "<p>你好，</p><p>谢谢你的支持！你的 Joblander 订阅（{plan}）已经开通，所有功能都可以继续用了。"
+               "改卡或取消订阅都在「设置 › 账户」。</p>"
+               "<p>Joblander 是我一个人在做的产品，你的订阅就是它能继续做下去的理由。有任何问题，直接回复这封邮件。</p>"),
+        "en": ("You're subscribed, thank you",
+               "<p>Hi,</p><p>Thank you! Your Joblander subscription ({plan}) is active and everything keeps running. "
+               "You can update your card or cancel any time under Settings › Account.</p>"
+               "<p>Joblander is built by one person, and subscribers are what keep it going. Any questions, just reply.</p>"),
     },
     "byok_invalid": {
         "zh": ("你填的 OpenAI API key 不能用了",

@@ -265,5 +265,5 @@ def test_contact_email_and_service_restored_mail(store):
     store.consent("a@x.com", PRIVACY_VERSION)
     assert c.get("/_gw/me").json()["contact"] == "dev@x.com"
     for lg in ("zh", "en", None):
-        subject, body = render_user("service_restored", lg, email="a@x.com")
+        subject, body = render_user("service_restored", lg, email="a@x.com", days=7)
         assert subject and "{" not in body

@@ -86,6 +86,9 @@ CREATE TABLE IF NOT EXISTS grants (
 CREATE TABLE IF NOT EXISTS pay_clicks (            -- 应用里点了「付费续用」（验证付费意愿：点了没付 ≠ 没人点）
   id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS stripe_events (          -- 处理过的 Stripe webhook 事件（Stripe 会重发，按 id 去重）
+  id TEXT PRIMARY KEY, type TEXT NOT NULL, at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS byok_keys (             -- 自带 OpenAI key：只存 KMS 密文（AAD = 邮箱）与末 4 位，见 gw/byok.py
   email TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, last4 TEXT NOT NULL,
   status TEXT NOT NULL,                             -- active | invalid（OpenAI 说 key 不对）| quota（他的 OpenAI 账户没钱了）
@@ -124,6 +127,11 @@ class User:
     low_notified_at: float | None = None     # 已发过「额度快用完」提醒；加额度后清空
     created_at: float = 0.0
     analytics_off: float | None = None       # 隐私 v2：关掉「行为数据」的时间；空 = 开着
+    trial_until: float | None = None         # 免费试用到哪天（新用户 = 注册 + 试用天数；老用户由 gw.cli trial-start 补）
+    plan: str | None = None                  # 订阅的套餐：pro | byok | founding；空 = 没订过
+    plan_until: float | None = None          # 已付到哪天（Stripe 续费时往后推；取消后到期即止）
+    stripe_customer: str | None = None
+    stripe_sub: str | None = None
 
     @property
     def balance_usd(self) -> float:
@@ -137,7 +145,9 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
         for col in ("consented_at REAL", "privacy_version TEXT",     # 旧库就地加列
-                    "lang TEXT", "low_notified_at REAL", "analytics_off REAL"):
+                    "lang TEXT", "low_notified_at REAL", "analytics_off REAL",
+                    # 订阅（见 gw/plans.py）：试用到期、当前套餐（pro / byok / founding）与已付到哪天、Stripe 的客户与订阅号
+                    "trial_until REAL", "plan TEXT", "plan_until REAL", "stripe_customer TEXT", "stripe_sub TEXT"):
             try:
                 self.db.execute(f"ALTER TABLE users ADD COLUMN {col}")
             except sqlite3.OperationalError:
@@ -247,13 +257,14 @@ class Store:
         return [self._user(r) for r in self.db.execute(
             "SELECT * FROM users WHERE status='ready' AND machine_id IS NOT NULL ORDER BY created_at")]
 
-    def create(self, email: str, free_credit: float) -> tuple[User, str]:
+    def create(self, email: str, free_credit: float, trial_days: float = 7) -> tuple[User, str]:
         """新建用户；返回 (user, 子 key 明文)。明文只此一次，随即写进该用户 machine 的环境变量。"""
         meter_key = "jlm-" + secrets.token_urlsafe(32)
+        now = time.time()
         with self.lock:
             self.db.execute(
-                "INSERT INTO users (email, gateway_token, meter_key_hash, created_at) VALUES (?,?,?,?)",
-                (email.lower(), secrets.token_urlsafe(32), hash_key(meter_key), time.time()))
+                "INSERT INTO users (email, gateway_token, meter_key_hash, created_at, trial_until) VALUES (?,?,?,?,?)",
+                (email.lower(), secrets.token_urlsafe(32), hash_key(meter_key), now, now + trial_days * 86400))
             self._grant(email, free_credit, "免费试用")
         return self.get(email), meter_key
 
@@ -333,6 +344,11 @@ class Store:
 
     def note_pay_click(self, email: str) -> None:
         self.db.execute("INSERT INTO pay_clicks (email, at) VALUES (?,?)", (email.lower(), time.time()))
+
+    def add_payment(self, email: str, credit_usd: float, note: str) -> None:
+        """只记一笔付费（订阅开通），不加额度。"""
+        self.db.execute("INSERT INTO payments (email, credit_usd, note, at) VALUES (?,?,?,?)",
+                        (email.lower(), credit_usd, note, time.time()))
 
     def record_payment(self, email: str, credit_usd: float, note: str) -> None:
         """收到款：记一笔付费，同时加额度（额度流水里 reason = paid）。"""
@@ -599,7 +615,7 @@ class Store:
         """网关这边关于此人的全部记录（口令与 key 哈希不导出——那是系统凭据，不是个人数据）。"""
         e = email.lower()
         u = self.db.execute("SELECT email, status, credit_usd, spent_usd, created_at, consented_at, "
-                            "privacy_version, lang FROM users WHERE email=?", (e,)).fetchone()
+                            "privacy_version, lang, trial_until, plan, plan_until FROM users WHERE email=?", (e,)).fetchone()
         q = lambda sql: [dict(r) for r in self.db.execute(sql, (e,))]          # noqa: E731
         return {"account": dict(u) if u else None,
                 "invited": self.is_invited(e),
@@ -619,6 +635,37 @@ class Store:
                 "payments": q("SELECT credit_usd, note, at FROM payments WHERE email=? ORDER BY id"),
                 # 自带 key 只导出「有没有、末 4 位、状态」——密文是系统凭据，明文我们这边也拿不出来
                 "own_api_key": q("SELECT last4, status, created_at, updated_at FROM byok_keys WHERE email=?")}
+
+    # ---------- 订阅（见 gw/plans.py）----------
+
+    def start_trials(self, until: float) -> int:
+        """还没有试用期的人（新收费上线前注册的）一律从现在起给试用；已有试用期的不动。返回补了几个人。"""
+        return self.db.execute("UPDATE users SET trial_until=? WHERE trial_until IS NULL", (until,)).rowcount
+
+    def set_plan(self, email: str, plan: str | None, until: float | None,
+                 customer: str | None = None, sub: str | None = None) -> None:
+        self.db.execute("UPDATE users SET plan=?, plan_until=?, stripe_customer=COALESCE(?, stripe_customer), "
+                        "stripe_sub=COALESCE(?, stripe_sub) WHERE email=?", (plan, until, customer, sub, email.lower()))
+
+    def by_stripe_sub(self, sub: str) -> User | None:
+        return self._user(self.db.execute("SELECT * FROM users WHERE stripe_sub=?", (sub,)).fetchone()) if sub else None
+
+    def plan_count(self, plan: str) -> int:
+        """订过这个套餐的人数（含已到期的）：创始价按它限前 N 位。"""
+        return self.db.execute("SELECT COUNT(*) FROM users WHERE plan=?", (plan,)).fetchone()[0]
+
+    def stripe_seen(self, event_id: str) -> bool:
+        """这个事件处理过没有（Stripe 会重发同一事件）。"""
+        return self.db.execute("SELECT 1 FROM stripe_events WHERE id=?", (event_id,)).fetchone() is not None
+
+    def stripe_mark(self, event_id: str, kind: str) -> None:
+        """处理成功之后才记：中途出错时 Stripe 重发，还能再处理一次。"""
+        self.db.execute("INSERT OR IGNORE INTO stripe_events (id, type, at) VALUES (?,?,?)", (event_id, kind, time.time()))
+
+    def spent_by(self, email: str, since: float) -> float:
+        """此人 since 以来用平台 AI / 搜索花了多少（合理用量上限用；自带 key 的调用记的是 $0，不算在内）。"""
+        return self.db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage WHERE email=? AND at >= ?",
+                               (email.lower(), since)).fetchone()[0]
 
     # ---------- 自带 key（BYOK）----------
 

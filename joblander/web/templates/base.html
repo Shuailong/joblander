@@ -284,7 +284,17 @@ jlMe.then(me => {
     a.href = '/_gw/byok'; a.textContent = {{ _('去处理')|jsq }};
     bar.append(a);
     document.querySelector('.main').prepend(bar);
-  } else if (own !== 'active' && me.balance_usd <= 0.05) {
+  } else if (me.plan && (me.plan.state === 'expired' || (me.plan.state === 'trial' && me.plan.days_left <= 2))) {
+    const bar = document.createElement('div');                 // 订阅模式：试用快到期 / 已到期，每页顶部提示
+    bar.className = 'sentinel warn';
+    bar.style.margin = '0 0 12px';
+    bar.append((me.plan.state === 'expired' ? {{ _('免费试用已结束——AI 与夜间搜岗暂停，数据都在。')|jsq }}
+      : {{ _('免费试用还剩 {n} 天。')|jsq }}.replace('{n}', me.plan.days_left)) + ' ');
+    const a = document.createElement('a');
+    a.href = '/settings#account'; a.textContent = {{ _('订阅')|jsq }};
+    bar.append(a);
+    document.querySelector('.main').prepend(bar);
+  } else if (!me.plan && own !== 'active' && me.balance_usd <= 0.05) {
     const bar = document.createElement('div');
     bar.className = 'sentinel warn';
     bar.style.margin = '0 0 12px';

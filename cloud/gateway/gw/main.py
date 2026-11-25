@@ -103,6 +103,14 @@ def build():
         if os.environ.get("BYOK_MODELS"):
             settings.byok_models = [m.strip() for m in env("BYOK_MODELS").split(",") if m.strip()]
     settings.contact_email = env("CONTACT_EMAIL", settings.feedback_to)
+    settings.trial_days = float(env("TRIAL_DAYS", "7"))
+    settings.stripe_links = {p: env(f"STRIPE_LINK_{p.upper()}", "") for p in ("pro", "byok", "founding")}
+    settings.stripe_portal = env("STRIPE_PORTAL_URL", "")
+    settings.stripe_webhook_secret = env("STRIPE_WEBHOOK_SECRET", "")
+    settings.fair_use_usd = float(env("FAIR_USE_USD", "10"))
+    settings.search_daily = int(env("SEARCH_DAILY", "50"))
+    sub = ({"admins": settings.admins, "fair_use_usd": settings.fair_use_usd, "search_daily": settings.search_daily}
+           if settings.sub_on() else None)
     if settings.mail_from:                   # 有了已验证域名，给管理员的通知也用它发
         settings.feedback_from = settings.mail_from
     if gcp() and not meter_only:
@@ -163,12 +171,13 @@ def build():
                              tavily_key=env("TAVILY_API_KEY", ""),
                              search_price_usd=float(env("SEARCH_PRICE_USD", "0.01")),
                              low_balance_usd=settings.low_balance_usd,
-                             on_low=on_low if settings.mail_from else None, on_error=on_error,
+                             on_low=on_low if settings.mail_from and sub is None else None, on_error=on_error,
                              timezone=settings.timezone, trust_tenant_header=gcp(),
                              monthly_budget_usd=settings.monthly_budget_usd, on_budget=on_budget,
                              openai_admin_key=env("OPENAI_ADMIN_KEY", ""),
                              byok=KeyRing(store, settings.byok_cipher) if settings.byok_cipher else None,
-                             on_byok=on_byok if settings.mail_from else None)
+                             on_byok=on_byok if settings.mail_from else None,
+                             subscription=sub)
     return web, meter
 
 

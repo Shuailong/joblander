@@ -47,6 +47,13 @@ def _http_error(e: urllib.error.HTTPError) -> LLMError:
     body = e.read().decode(errors="replace")
     msg = f"{e.code}: {body[:300]}"
     # 云端版自带 key（BYOK）：用户自己的 key 被 OpenAI 拒了——重试没用，是他那边要处理
+    # 云端版订阅：试用到期 / byok 套餐没填 key / 超过合理用量——都不是故障，不重试
+    if "plan_required" in body:
+        return LLMError("AI 暂停：免费试用已结束。到「设置 › 账户」订阅后继续使用；你的数据都在")
+    if "byok_required" in body:
+        return LLMError("AI 暂停：你的套餐使用自带的 OpenAI API key，请到「设置 › 账户 › 自带 API key」填上")
+    if "fair_use" in body:
+        return LLMError("AI 暂停：本月平台 AI 已到合理用量上限。可以到「设置 › 账户」填自带 OpenAI key 继续，或直接回复任一封 Joblander 邮件")
     if "byok_invalid" in body:
         return LLMError("AI 暂停：你自带的 OpenAI API key 被拒绝（无效、过期或已撤销）。到「设置 › 账户 › 自带 API key」换一把，或删掉改用额度")
     if "byok_quota" in body:
