@@ -154,7 +154,8 @@ locals {
   "db-engine-owner-password", "db-engine-app-password"]
   secret_access = {
     gateway = ["google-oauth-client-id", "google-oauth-client-secret", "session-secret",
-    "tenant-token-secret", "resend-api-key", "db-gateway-password", "model-prices", "log-salt"]
+    "tenant-token-secret", "resend-api-key", "db-gateway-password", "model-prices", "log-salt",
+    "stripe-webhook-secret"] # 订阅：验 Stripe webhook 签名
     meter = ["openai-api-key", "tavily-api-key", "model-prices", "db-gateway-password", "log-salt", "resend-api-key",
     "openai-admin-key"] # 只读 Admin key：拉 OpenAI 账单做成本对账
     engine  = ["tenant-token-secret", "db-engine-app-password", "log-salt"]
