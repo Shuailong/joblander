@@ -127,10 +127,10 @@ def _apply(kind: str, obj: dict, store, who_by_ref, amounts: dict[str, int], now
             return "unmatched checkout"
         plan = plan_of_amount(_cents(obj, "amount_subtotal", "amount_total"), amounts) or "pro"
         sub = obj.get("subscription") or None
-        until = now + 31 * DAY
+        until = now + 31 * DAY                   # 先给一个月，invoice.paid 到了按发票的本期结束改准
         pending = store.get_kv(f"stripe_pending:{sub}") if sub else None
-        if pending:                              # invoice.paid 先到了
-            until = max(until, float(json.loads(pending)["until"]))
+        if pending:                              # invoice.paid 先到了：以发票为准
+            until = float(json.loads(pending)["until"])
         store.set_plan(user.email, plan, until, obj.get("customer") or None, sub)
         store.add_payment(user.email, 0.0, f"Stripe 订阅 {plan}")
         return f"subscribed {plan}"

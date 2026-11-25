@@ -175,7 +175,7 @@ def test_checkout_then_renewal_then_cancel(store):
 def test_invoice_before_checkout_is_applied_later(store):
     store.create("a@x.com", 0.0)
     c = _web(store)
-    end = time.time() + 40 * 86400
+    end = time.time() + 30 * 86400                                   # 发票账期比「现在 + 31 天」短：以发票为准
     body, h = _signed({"id": "evt_i", "type": "invoice.paid", "data": {"object": {
         "subscription": "sub_9", "amount_paid": 1200, "lines": {"data": [{"period": {"end": end}}]}}}})
     c.post("/_gw/stripe/webhook", content=body, headers=h)
