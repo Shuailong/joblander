@@ -100,6 +100,20 @@ def handle(event: dict, store, *, who_by_ref, amounts: dict[str, int], now: floa
     return out
 
 
+def _cents(obj: dict, *keys: str) -> int | None:
+    """按顺序取第一个有值的金额。用不含税的小计认套餐：Managed Payments 会在价格之外加税，总额随地区变。"""
+    for k in keys:
+        if isinstance(obj.get(k), int):
+            return obj[k]
+    return None
+
+
+def _sub_of_invoice(obj: dict) -> str:
+    """发票属于哪个订阅：新版 API（2025-03 起）放在 parent.subscription_details.subscription，旧版在 subscription。"""
+    details = ((obj.get("parent") or {}).get("subscription_details") or {})
+    return str(details.get("subscription") or obj.get("subscription") or "")
+
+
 def _apply(kind: str, obj: dict, store, who_by_ref, amounts: dict[str, int], now: float) -> str:
 
     if kind == "checkout.session.completed":
@@ -111,7 +125,7 @@ def _apply(kind: str, obj: dict, store, who_by_ref, amounts: dict[str, int], now
             user = store.get(email) if email else None
         if user is None:
             return "unmatched checkout"
-        plan = plan_of_amount(obj.get("amount_total"), amounts) or "pro"
+        plan = plan_of_amount(_cents(obj, "amount_subtotal", "amount_total"), amounts) or "pro"
         sub = obj.get("subscription") or None
         until = now + 31 * DAY
         pending = store.get_kv(f"stripe_pending:{sub}") if sub else None
@@ -122,7 +136,7 @@ def _apply(kind: str, obj: dict, store, who_by_ref, amounts: dict[str, int], now
         return f"subscribed {plan}"
 
     if kind == "invoice.paid":
-        sub = obj.get("subscription") or ""
+        sub = _sub_of_invoice(obj)
         lines = ((obj.get("lines") or {}).get("data") or [{}])
         end = float(((lines[0] or {}).get("period") or {}).get("end") or now + 31 * DAY)
         user = store.by_stripe_sub(sub)
@@ -130,7 +144,7 @@ def _apply(kind: str, obj: dict, store, who_by_ref, amounts: dict[str, int], now
             if sub:
                 store.set_kv(f"stripe_pending:{sub}", json.dumps({"until": end}))
             return "invoice before checkout: kept"
-        plan = plan_of_amount(obj.get("amount_paid"), amounts) or user.plan or "pro"
+        plan = plan_of_amount(_cents(obj, "subtotal_excluding_tax", "subtotal", "amount_paid"), amounts) or user.plan or "pro"
         store.set_plan(user.email, plan, max(end, user.plan_until or 0))
         return f"renewed {plan}"
 

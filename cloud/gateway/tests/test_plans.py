@@ -218,3 +218,21 @@ def test_trial_reminders_once_each(store):
     c.post("/_gw/cron")
     kinds = sorted(tuple(r) for r in store.db.execute("SELECT to_email, kind FROM mail_queue"))
     assert kinds == [("a@x.com", "trial_ending"), ("b@x.com", "trial_ended")]
+
+
+def test_tax_on_top_and_new_invoice_shape(store):
+    """Managed Payments 在价格外加税：按小计认套餐；新版 API 的发票把订阅号放在 parent.subscription_details 里。"""
+    store.create("a@x.com", 0.0)
+    c = _web(store)
+    body, h = _signed({"id": "evt_c2", "type": "checkout.session.completed", "data": {"object": {
+        "mode": "subscription", "client_reference_id": make_pay_ref("s", "a@x.com"), "customer": "cus_2",
+        "subscription": "sub_2", "amount_subtotal": 900, "amount_total": 981}}})
+    c.post("/_gw/stripe/webhook", content=body, headers=h)
+    assert store.get("a@x.com").plan == "byok"
+    end = time.time() + 70 * 86400
+    body, h = _signed({"id": "evt_i2", "type": "invoice.paid", "data": {"object": {
+        "parent": {"subscription_details": {"subscription": "sub_2"}}, "subtotal": 900, "amount_paid": 981,
+        "lines": {"data": [{"period": {"end": end}}]}}}})
+    c.post("/_gw/stripe/webhook", content=body, headers=h)
+    u = store.get("a@x.com")
+    assert u.plan == "byok" and u.plan_until == pytest.approx(end)
