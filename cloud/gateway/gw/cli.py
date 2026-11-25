@@ -80,7 +80,7 @@ def main(argv: list[str]) -> None:
         gcp = os.environ.get("GW_MODE") == "gcp"                 # GCP：第三列是账户号（Fly：机器 ID）
         for u in store.all():
             print(f"{u.email:36} {u.status:12} {(u.volume_id if gcp else u.machine_id) or '-':22} "
-                  f"余额 ${u.balance_usd:7.2f}  已用 ${u.spent_usd:.2f}  {u.error or ''}")
+                  f"余额 ${u.balance_usd:7.2f}  已用 ${u.spent_usd:.2f}  {_plan_str(u)}  {u.error or ''}")
     elif cmd == "upgrade":
         if os.environ.get("GW_MODE") == "gcp":
             raise SystemExit("GCP 形态没有逐台机器：引擎由流水线一次发布（deploy/gcp/release.sh）")
@@ -182,6 +182,16 @@ def _mail_pay_offer(store: Store, send: bool) -> None:
             store.enqueue_mail(u.email, "pay_offer", lg, {"balance": f"{max(u.balance_usd, 0):.2f}",
                                                           "price": price, "credit": f"{float(credit):g}"})
     print(f"共 {len(todo)} 人" + ("，已排进发信队列" if send else "（演练：没发；加 --send 才发）"))
+
+
+def _plan_str(u) -> str:
+    """套餐一栏：订阅（套餐 · 已付到）或试用（到期日），新加坡时间。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    day = lambda ts: datetime.fromtimestamp(ts, ZoneInfo("Asia/Singapore")).strftime("%m-%d %H:%M")   # noqa: E731
+    if u.plan and u.plan_until:
+        return f"{u.plan} 到 {day(u.plan_until)}"
+    return f"试用到 {day(u.trial_until)}" if u.trial_until else "-"
 
 
 def _mail_notice(store: Store, kind: str, send: bool) -> None:
