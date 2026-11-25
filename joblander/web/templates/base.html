@@ -259,7 +259,18 @@ jlMe.then(me => {
       if (n >= 3) store('jl_news_seen', N.date);
     }
   }
-  if (me.balance_usd <= 0.05) {
+  const own = me.byok && me.byok.status;
+  if (own === 'invalid' || own === 'quota') {                  // 自带 key 出问题：AI 全停，每页顶部提示
+    const bar = document.createElement('div');
+    bar.className = 'sentinel warn';
+    bar.style.margin = '0 0 12px';
+    bar.append((own === 'invalid' ? {{ _('你自带的 OpenAI API key 已失效——AI 功能暂停。')|jsq }}
+      : {{ _('你自带 key 的 OpenAI 账户没余额了——AI 功能暂停。')|jsq }}) + ' ');
+    const a = document.createElement('a');
+    a.href = '/_gw/byok'; a.textContent = {{ _('去处理')|jsq }};
+    bar.append(a);
+    document.querySelector('.main').prepend(bar);
+  } else if (own !== 'active' && me.balance_usd <= 0.05) {
     const bar = document.createElement('div');
     bar.className = 'sentinel warn';
     bar.style.margin = '0 0 12px';

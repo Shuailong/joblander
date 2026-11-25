@@ -80,6 +80,10 @@ class Settings:
     site_bucket: str = ""        # 官网存储桶（公开读）：直连 Cloud Run 时由网关按域名提供官网；空 = 不提供
     site_domain: str = ""        # 官网域名（ailayoff.me；www 同）
     warm_wait_s: float = 1.2    # 打开页面时引擎多久没回就先给唤醒页（冷启动几秒）；0 = 不给，一直等
+    # 自带 OpenAI key（BYOK，见 gw/byok.py）：配了加密器才出现；网关只加密，解密只在计量服务
+    byok_cipher: object | None = None
+    byok_models: list = field(default_factory=lambda: ["gpt-5.6-sol", "gpt-5.6-luna"])   # 保存前验证这把 key 能用这些模型
+    byok_http: object | None = None   # 验证 key 时问 OpenAI 用的客户端（测试里换成假的）
 
     def pay_on(self) -> bool:
         return self.pay_url.startswith("https://") and bool(self.pay_price) and self.pay_credit_usd > 0
@@ -770,7 +774,93 @@ def create_web_app(settings: Settings, store: Store, fly: Fly,
         if settings.pay_on():
             out["pay"] = {"url": f"{settings.pay_url}?client_reference_id={pay_ref(user.email)}",
                           "price": settings.pay_price, "credit_usd": settings.pay_credit_usd}
+        if settings.byok_cipher is not None:         # 只给状态与末 4 位，密文不出网关
+            row = store.byok_get(user.email)
+            out["byok"] = {"status": row["status"], "last4": row["last4"]} if row else {"status": "none"}
+            if row and row["status"] == "active":
+                out["low"] = False                   # 用自己的 key：额度多少不影响 AI，不提醒
         return out
+
+    # ---------- 自带 OpenAI key（BYOK）----------
+    # 表单提交一律要求同源 Origin（比别处严：这里改的是付钱的凭据，不接受缺 Origin 的请求）
+
+    byok_tries: dict[str, list[float]] = {}
+    byok_http = settings.byok_http or httpx.AsyncClient(timeout=15)
+
+    def byok_user(request: Request) -> User | None:
+        email = current(request)
+        return store.get(email) if email and settings.byok_cipher is not None else None
+
+    def byok_origin_ok(request: Request) -> bool:
+        return (request.headers.get("origin") or "") == f"https://{settings.public_host}"
+
+    def byok_back(flash: str, detail: str = "") -> RedirectResponse:
+        q = {"m": flash, **({"d": detail} if detail else {})}
+        return RedirectResponse("/_gw/byok?" + urlencode(q), status_code=303)
+
+    @app.get("/_gw/byok")
+    async def byok_get(request: Request, m: str = "", d: str = ""):
+        user = byok_user(request)
+        if user is None:
+            return RedirectResponse("/auth/login", status_code=302) if settings.byok_cipher is not None \
+                else Response(status_code=404)
+        from gw.meter import BYOK_FREE_SEARCHES
+        resp = pages.byok_page(email=user.email, row=store.byok_get(user.email), lang=lang(request),
+                               flash=m if re.fullmatch(r"[a-z]{1,12}", m) else "", detail=d[:40],
+                               models=settings.byok_models, searches=BYOK_FREE_SEARCHES)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
+
+    @app.post("/_gw/byok")
+    async def byok_save(request: Request):
+        user = byok_user(request)
+        if user is None:
+            return Response(status_code=401)
+        if not byok_origin_ok(request):
+            return Response(status_code=403)
+        now = time.time()                            # 每人每小时最多试 10 次：不给拿我们当撞 key 的跳板
+        tries = [t for t in byok_tries.get(user.email, []) if now - t < 3600]
+        if len(tries) >= 10:
+            return byok_back("slow")
+        byok_tries[user.email] = tries + [now]
+        form = await request.form()
+        key = str(form.get("key") or "").strip()
+        from gw import byok as B
+        try:
+            await B.validate(byok_http, key, settings.byok_models)
+        except B.ByokError as e:
+            return byok_back(e.code, e.detail if e.code == "model" else "")
+        try:
+            ct = await settings.byok_cipher.encrypt(key, user.email)
+        except Exception:                            # noqa: BLE001  KMS 错误正文不含明文，但也不往外带
+            log.warning("byok encrypt failed")
+            return byok_back("kms")
+        store.byok_set(user.email, ct, B.last4(key))
+        return byok_back("saved")
+
+    @app.post("/_gw/byok/delete")
+    async def byok_delete(request: Request):
+        user = byok_user(request)
+        if user is None:
+            return Response(status_code=401)
+        if not byok_origin_ok(request):
+            return Response(status_code=403)
+        store.byok_delete(user.email)
+        return byok_back("deleted")
+
+    @app.post("/_gw/byok/reenable")
+    async def byok_reenable(request: Request):
+        """他在 OpenAI 那边充好值了：改回 active（网关解不开 key，没法先验；还不行的话计量会再标回来）。"""
+        user = byok_user(request)
+        if user is None:
+            return Response(status_code=401)
+        if not byok_origin_ok(request):
+            return Response(status_code=403)
+        row = store.byok_get(user.email)
+        if row and row["status"] == "quota":
+            store.byok_set(user.email, row["ciphertext"], row["last4"])
+        return byok_back("reenabled")
 
     @app.post("/_gw/pay-click")
     async def pay_click(request: Request):

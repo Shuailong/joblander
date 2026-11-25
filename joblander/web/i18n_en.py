@@ -1,6 +1,16 @@
 """界面英文表：键是中文原文（模板里 _() 包住的那句），值是英文。缺键回落中文。"""
 
 EN: dict[str, str] = {
+ '自带 OpenAI API key': 'Your own OpenAI API key',
+ '填上自己的 key，AI 记在你的 OpenAI 账户上，不扣额度。加密保存，网关本身解不开。': "Add your own key and AI is billed to your OpenAI account, not your credit. Stored encrypted; the web gateway itself can't decrypt it.",
+ '正在使用你自己的 key（末 4 位 {k}）：AI 不扣额度。': 'Using your own key (ending in {k}): AI is not charged to your credit.',
+ '你的 key（末 4 位 {k}）已失效，AI 暂停——换一把或删掉改用额度。': 'Your key (ending in {k}) stopped working and AI is paused. Replace it, or remove it to use credit.',
+ '你的 OpenAI 账户没余额了（key 末 4 位 {k}），AI 暂停——充值后重新启用。': 'Your OpenAI account is out of credit (key ending in {k}) and AI is paused. Top up, then re-enable.',
+ '管理': 'Manage',
+ '处理': 'Fix',
+ '去处理': 'Fix it',
+ '你自带的 OpenAI API key 已失效——AI 功能暂停。': 'Your own OpenAI API key stopped working, so AI features are paused.',
+ '你自带 key 的 OpenAI 账户没余额了——AI 功能暂停。': 'The OpenAI account behind your own key is out of credit, so AI features are paused.',
  '评分、定制简历、brief 等 AI 生成按实际用量扣；不够用可以申请追加。': 'Scoring, tailored resumes, briefs and other AI generation are charged by actual usage; request more if it runs short.',
  '申请更多额度': 'Request more credit',
  '评分、定制简历、brief 等 AI 生成按实际用量扣。': 'Scoring, tailored resumes, briefs and other AI generation are charged by actual usage.',

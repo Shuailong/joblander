@@ -607,6 +607,107 @@ def usage_page(*, email: str, balance: float, credit: float, spent: float,
     return _doc(f"{t['title']} · joblander", body, extra_css=USAGE_CSS, lang=lang)
 
 
+# ---------- 自带 OpenAI key（BYOK）----------
+
+BYOK_CSS = USAGE_CSS + """
+.state{display:flex;align-items:center;gap:10px;padding:14px 0}
+.state b{font-variant-numeric:tabular-nums} .dot{width:9px;height:9px;border-radius:50%;background:var(--ink-3);flex:none}
+.dot.on{background:var(--accent)} .dot.bad{background:var(--red)}
+.state .sp{flex:1}
+form.inline{display:inline}
+.tbtn.danger{color:var(--red)}
+.keyform{padding:14px 0;display:flex;gap:8px;flex-wrap:wrap}
+.keyform input{flex:1;min-width:220px;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;padding:10px 12px;border-radius:10px;
+  border:1px solid var(--line-strong);background:var(--bg);color:var(--ink)}
+.note{font-size:13.5px;color:var(--ink-2);margin:0 0 22px}
+.note li{margin:4px 0}
+.flash{border-radius:10px;padding:10px 14px;margin:0 0 18px;font-size:14px;background:var(--accent-soft)}
+.flash.bad{background:color-mix(in srgb,var(--red) 12%,var(--surface));color:var(--ink)}
+"""
+
+BYOK_TEXT = {
+    "zh": dict(
+        title="自带 OpenAI API key", back="返回设置",
+        sub="填上你自己的 OpenAI key，AI 调用直接记在你的 OpenAI 账户上，不再扣 Joblander 的额度。",
+        none="还没有填", active="正在使用", invalid="已失效（OpenAI 拒绝了这把 key）",
+        quota="你的 OpenAI 账户没余额了", ending="末 4 位", save="保存并验证", replace="换一把",
+        delete="删除", reenable="重新启用", placeholder="sk-proj-…",
+        how="安全与使用说明",
+        notes=["key 用 Google Cloud KMS 加密后才存进数据库，加密时绑定你的账户；网关本身<b>没有解密权限</b>，"
+               "只有不对公网的计量服务在转发请求的那一刻才解开，明文不落日志、不回到浏览器（页面只显示末 4 位）。",
+               "建议在 OpenAI 后台为 Joblander <b>单独建一个项目和 key</b>，并设好月度花费上限；不用了随时在这里删掉，或在 OpenAI 那边撤销。",
+               "要能用 <b>{models}</b> 这几个模型。保存前会先拿它问一次 OpenAI（不花钱），填错的会当场提示。",
+               "用自带 key 时：AI 不扣额度，也不受平台月度预算限制；公司调研的搜索仍走平台——"
+               "有额度照常扣，额度用完后每天免费 {searches} 次。",
+               "key 失效或你的 OpenAI 账户没钱时，AI 功能会暂停并发邮件告诉你，<b>不会自动改扣 Joblander 额度</b>。"],
+        m_saved="已保存并验证通过，接下来的 AI 调用都走你自己的 key。", m_deleted="已删除，之后改用 Joblander 额度。",
+        m_reenabled="已重新启用。", m_format="这看起来不是 OpenAI 的 API key（应以 sk- 开头）。",
+        m_invalid="OpenAI 说这把 key 无效或已过期。", m_model="这把 key 用不了模型 {detail}——检查一下项目的模型权限。",
+        m_upstream="暂时连不上 OpenAI，过一会儿再试。", m_slow="试得太频繁了，过一小时再试。",
+        m_kms="保存失败（加密服务暂时不可用），过一会儿再试。"),
+    "en": dict(
+        title="Your own OpenAI API key", back="Back to settings",
+        sub="Add your own OpenAI key and AI calls are billed to your OpenAI account instead of your Joblander credit.",
+        none="Not set", active="In use", invalid="Not working (OpenAI rejected this key)",
+        quota="Your OpenAI account is out of credit", ending="ending in", save="Save and verify", replace="Replace",
+        delete="Remove", reenable="Re-enable", placeholder="sk-proj-…",
+        how="Security and usage",
+        notes=["The key is encrypted with Google Cloud KMS, bound to your account, before it is stored. The web gateway "
+               "itself <b>cannot decrypt it</b>; only the internal metering service unlocks it at the moment it forwards a "
+               "request. It is never logged or sent back to the browser (this page only shows the last 4 characters).",
+               "We recommend creating a <b>separate OpenAI project and key</b> for Joblander with a monthly spend limit. "
+               "Remove it here, or revoke it on OpenAI, whenever you like.",
+               "It needs access to <b>{models}</b>. We check with OpenAI before saving (free), so a wrong key is caught right away.",
+               "With your own key, AI is not charged to your credit and is not affected by the platform's monthly budget. "
+               "Company-research searches still go through the platform: charged to credit while you have it, then "
+               "{searches} free per day.",
+               "If the key stops working or your OpenAI account runs out of credit, AI features pause and we email you — "
+               "<b>we never silently switch to charging your Joblander credit</b>."],
+        m_saved="Saved and verified. AI calls now use your own key.", m_deleted="Removed. Joblander credit is used from now on.",
+        m_reenabled="Re-enabled.", m_format="That doesn't look like an OpenAI API key (it should start with sk-).",
+        m_invalid="OpenAI says this key is invalid or expired.",
+        m_model="This key can't use the model {detail} — check the project's model permissions.",
+        m_upstream="Couldn't reach OpenAI just now; try again shortly.", m_slow="Too many attempts; try again in an hour.",
+        m_kms="Couldn't save (encryption service unavailable); try again shortly."),
+}
+
+
+def byok_page(*, email: str, row: dict | None, lang: str = "zh", flash: str = "", detail: str = "",
+              models: list[str] | None = None, searches: int = 30) -> HTMLResponse:
+    t = BYOK_TEXT["en" if lang == "en" else "zh"]
+    esc = _html.escape
+    good = flash in ("saved", "deleted", "reenabled")
+    fl = (f'<div class="flash{"" if good else " bad"}" role="status">'
+          f'{esc(t["m_" + flash].format(detail=detail))}</div>') if f"m_{flash}" in t else ""
+    form = (f'<form method="post" action="/_gw/byok" class="keyform" autocomplete="off">'
+            f'<input name="key" type="password" required spellcheck="false" autocomplete="off" '
+            f'placeholder="{t["placeholder"]}" aria-label="API key">'
+            f'<button class="btn" type="submit">{t["save"]}</button></form>')
+    if row:
+        st = row["status"]
+        dot = "on" if st == "active" else "bad"
+        actions = ""
+        if st == "quota":
+            actions += (f'<form class="inline" method="post" action="/_gw/byok/reenable">'
+                        f'<button class="tbtn" type="submit">{t["reenable"]}</button></form>')
+        actions += (f'<form class="inline" method="post" action="/_gw/byok/delete">'
+                    f'<button class="tbtn danger" type="submit">{t["delete"]}</button></form>')
+        state = (f'<div class="state"><span class="dot {dot}"></span><span>{t.get(st, st)} · {t["ending"]} '
+                 f'<b>{esc(row["last4"])}</b></span><span class="sp"></span>{actions}</div>')
+        card = f'{state}<details><summary class="m">{t["replace"]}</summary>{form}</details>'
+    else:
+        card = f'<div class="state"><span class="dot"></span><span>{t["none"]}</span></div>{form}'
+    notes = "".join(f"<li>{n.format(models=esc(', '.join(models or [])), searches=searches)}</li>" for n in t["notes"])
+    body = f"""<div class="wrap">
+<div class="top"><a href="/"><img src="{LOGO}" alt="joblander"></a>
+  <a class="back" href="/settings#account">← {t['back']}</a></div>
+<h1>{t['title']}</h1><p class="sub">{esc(email)} · {t['sub']}</p>
+{fl}<div class="card">{card}</div>
+<h2>{t['how']}</h2><ul class="note">{notes}</ul>
+</div>"""
+    return _doc(f"{t['title']} · joblander", body, extra_css=BYOK_CSS, lang=lang)
+
+
 def msg(key: str, lang: str, **kw) -> str:
     zh, en = MSG[key]
     return (en if lang == "en" else zh).format(**kw)

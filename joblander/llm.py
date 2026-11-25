@@ -46,6 +46,11 @@ RATE_WAITS = (10, 30, 60)
 def _http_error(e: urllib.error.HTTPError) -> LLMError:
     body = e.read().decode(errors="replace")
     msg = f"{e.code}: {body[:300]}"
+    # 云端版自带 key（BYOK）：用户自己的 key 被 OpenAI 拒了——重试没用，是他那边要处理
+    if "byok_invalid" in body:
+        return LLMError("AI 暂停：你自带的 OpenAI API key 被拒绝（无效、过期或已撤销）。到「设置 › 账户 › 自带 API key」换一把，或删掉改用额度")
+    if "byok_quota" in body:
+        return LLMError("AI 暂停：你自带 key 的 OpenAI 账户没余额了。到 OpenAI 充值后在「设置 › 账户 › 自带 API key」重新启用，或删掉 key 改用额度")
     if "platform_budget" in body:                # 平台当月总预算到顶：重试没用，也不是用户自己的额度
         return PlatformPaused("AI 服务暂停：平台本月的 AI 预算已用完，运营方已收到通知")
     # 平台账户没钱了（OpenAI 先后用过这两个错误码，后者是 429）：重试没用，说清楚是谁的问题

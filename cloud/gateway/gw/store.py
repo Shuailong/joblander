@@ -86,6 +86,11 @@ CREATE TABLE IF NOT EXISTS grants (
 CREATE TABLE IF NOT EXISTS pay_clicks (            -- 应用里点了「付费续用」（验证付费意愿：点了没付 ≠ 没人点）
   id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS byok_keys (             -- 自带 OpenAI key：只存 KMS 密文（AAD = 邮箱）与末 4 位，见 gw/byok.py
+  email TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, last4 TEXT NOT NULL,
+  status TEXT NOT NULL,                             -- active | invalid（OpenAI 说 key 不对）| quota（他的 OpenAI 账户没钱了）
+  error_at REAL, created_at REAL NOT NULL, updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS payments (              -- 管理员确认收到款（Stripe）后在后台开通的记录
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL, credit_usd REAL NOT NULL, note TEXT NOT NULL, at REAL NOT NULL
@@ -93,7 +98,7 @@ CREATE TABLE IF NOT EXISTS payments (              -- 管理员确认收到款�
 """
 
 # 交易类邮件：用户刚做了某件事、在等这封信（付了钱、申请批了、空间好了）——插队，且每日上限给它们留几个名额
-PRIORITY_MAIL = ("paid", "credit_granted", "space_ready")
+PRIORITY_MAIL = ("paid", "credit_granted", "space_ready", "byok_invalid", "byok_quota")
 
 MAINTENANCE_KEY = "maintenance"     # kv：维护模式（切流时打开）；值是 {"since": 时间, "note": 说明}
 
@@ -611,13 +616,40 @@ class Store:
                 "mail": q("SELECT kind, status, created_at, sent_at FROM mail_queue WHERE to_email=? ORDER BY id"),
                 "active_days": [r["day"] for r in q("SELECT day FROM active_days WHERE email=? ORDER BY day")],
                 "pay_clicks": [r["at"] for r in q("SELECT at FROM pay_clicks WHERE email=? ORDER BY id")],
-                "payments": q("SELECT credit_usd, note, at FROM payments WHERE email=? ORDER BY id")}
+                "payments": q("SELECT credit_usd, note, at FROM payments WHERE email=? ORDER BY id"),
+                # 自带 key 只导出「有没有、末 4 位、状态」——密文是系统凭据，明文我们这边也拿不出来
+                "own_api_key": q("SELECT last4, status, created_at, updated_at FROM byok_keys WHERE email=?")}
+
+    # ---------- 自带 key（BYOK）----------
+
+    def byok_get(self, email: str) -> dict | None:
+        r = self.db.execute("SELECT * FROM byok_keys WHERE email=?", (email.lower(),)).fetchone()
+        return dict(r) if r else None
+
+    def byok_set(self, email: str, ciphertext: str, last4: str) -> None:
+        e, now = email.lower(), time.time()
+        with self.lock:
+            self.db.execute("DELETE FROM byok_keys WHERE email=?", (e,))
+            self.db.execute("INSERT INTO byok_keys (email, ciphertext, last4, status, created_at, updated_at) "
+                            "VALUES (?,?,?,?,?,?)", (e, ciphertext, last4, "active", now, now))
+
+    def byok_mark(self, email: str, status: str) -> bool:
+        """计量发现 key 失效 / 没钱：改状态（只从 active 改，返回是否这次才改的——只通知一次）。"""
+        return self.db.execute("UPDATE byok_keys SET status=?, error_at=? WHERE email=? AND status='active'",
+                               (status, time.time(), email.lower())).rowcount > 0
+
+    def byok_delete(self, email: str) -> None:
+        self.db.execute("DELETE FROM byok_keys WHERE email=?", (email.lower(),))
+
+    def byok_count(self) -> dict:
+        return {r["status"]: r["n"] for r in self.db.execute(
+            "SELECT status, COUNT(*) AS n FROM byok_keys GROUP BY status")}
 
     def delete_user(self, email: str) -> None:
         """彻底删除：账户、邀请、额度流水、用量、反馈一并删掉。机器与卷由调用方先销毁。"""
         e = email.lower()
         with self.lock:
             for t in ("usage", "ai_errors", "events", "active_days", "credit_requests", "grants", "feedback", "feedback_images", "invites", "waitlist", "geo", "sources",
-                      "pay_clicks", "payments", "users"):
+                      "pay_clicks", "payments", "byok_keys", "users"):
                 self.db.execute(f"DELETE FROM {t} WHERE email=?", (e,))
             self.db.execute("DELETE FROM mail_queue WHERE to_email=?", (e,))

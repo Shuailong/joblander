@@ -7,6 +7,9 @@
 - 全局月度预算（MONTHLY_BUDGET_USD）：全平台本月花费到 70% / 90% 各告警一次，到 100% 停掉 AI 与搜索
   （正文带 "platform_budget"，引擎据此提示「平台本月预算已用完」，不当成用户自己的额度）
 - 每次调用记下功能标签（引擎带来的 X-Joblander-Feature：路由模板 / 定时作业名）与耗时，后台按功能算花费
+- 自带 key（BYOK，见 gw/byok.py）：这个账户填了自己的 OpenAI key 就用他的 key 转发，不看余额、不受平台预算熔断、
+  记 token 但记账 $0；他的 key 失效 / 没钱时回 byok_invalid / byok_quota（引擎据此提示他去换 key），
+  不告警运营者，也不悄悄改用平台 key。搜索仍用平台的 Tavily：有余额照常扣，余额用完的 BYOK 用户每天免费 BYOK_FREE_SEARCHES 次
 """
 
 from __future__ import annotations
@@ -34,6 +37,22 @@ EVENT_NAME = re.compile(ROUTE + r"|reject:(location|seniority|role|company|other
 # 功能标签：同样只收路由模板，或定时作业名（job:nightly_sourcing）；不合格式的当没带
 FEATURE_NAME = re.compile(ROUTE + r"|job:[a-z_]{1,40}")
 BUDGET_LEVELS = (0.7, 0.9, 1.0)
+BYOK_FREE_SEARCHES = 30          # 余额用完的 BYOK 用户每 24 小时免费搜索几次（平台 Tavily，一次约 $0.01）
+
+
+def byok_status_of(status: int, body: bytes | dict | None) -> str | None:
+    """用户自己的 key 被 OpenAI 拒：401 = key 不对 / 过期 / 被删；insufficient_quota = 他的账户没钱了。其余（限流、5xx）是一时的。"""
+    if status == 401:
+        return "invalid"
+    text = body.decode(errors="replace") if isinstance(body, bytes) else json.dumps(body or {})
+    if "insufficient_quota" in text or "credit_balance_exhausted" in text:
+        return "quota"
+    return None
+
+
+BYOK_MSG = {"invalid": "Your own OpenAI API key was rejected (invalid, expired or revoked). Update it in Settings > Account.",
+            "quota": "Your own OpenAI account has run out of credit. Top it up on OpenAI, or remove the key to use JobLander credit.",
+            "unavailable": "Could not unlock your saved API key right now; try again in a minute."}
 
 
 def feature_of(request: Request) -> str | None:
@@ -68,7 +87,8 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
                      timezone: str = "Asia/Singapore", trust_tenant_header: bool = False,
                      monthly_budget_usd: float = 0.0,
                      on_budget: Callable[[float, float, float], Awaitable[None]] | None = None,
-                     openai_admin_key: str = "") -> FastAPI:
+                     openai_admin_key: str = "", byok=None,
+                     on_byok: Callable[[str, str], Awaitable[None]] | None = None) -> FastAPI:
     """trust_tenant_header（GCP 形态）：调用方只可能是引擎 / 任务服务（Cloud Run IAM 保证），
     它们在 X-Joblander-Tenant 里指明账户；Fly 形态按每台机器的计量子 key 认人。"""
     app = FastAPI(title="joblander-meter")
@@ -146,7 +166,8 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
         check_budget_levels()
         maybe_sync_bill()
 
-    def failed(email: str, model: str, status: int, body: bytes | dict | None, feature: str | None = None) -> None:
+    def failed(email: str, model: str, status: int, body: bytes | dict | None, feature: str | None = None,
+               own: bool = False) -> None:
         """上游失败记一条（状态码 + OpenAI 的错误类型，如 rate_limit_exceeded / insufficient_quota），并通知告警。"""
         try:
             err = (json.loads(body) if isinstance(body, bytes) else body or {}).get("error") or {}
@@ -154,6 +175,9 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
         except (ValueError, AttributeError):
             kind = ""
         kind = kind or f"http_{status}"
+        if own:                            # 用户自己的 key 出的错：记一笔（后台看得到），但不是平台故障，不告警
+            store.record_ai_error(email, model, status, f"byok:{kind}", feature)
+            return
         store.record_ai_error(email, model, status, kind, feature)
         if trust_tenant_header:            # GCP：结构化日志 → 日志指标 → 告警（额度耗尽 P1、限流 P2）
             print(json.dumps({"severity": "WARNING", "event": "upstream_error", "kind": kind,
@@ -190,9 +214,16 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
             return _reject("unknown key", 401, "auth")
         if not tavily_key:
             return _reject("search not configured", 503)
+        free = False
         if user.balance_usd <= 0:
-            return _reject(f"Budget has been exceeded: balance {user.balance_usd:.4f} USD",
-                           400, "budget_exceeded")
+            if (store.byok_get(user.email) or {}).get("status") != "active" or byok is None:
+                return _reject(f"Budget has been exceeded: balance {user.balance_usd:.4f} USD",
+                               400, "budget_exceeded")
+            used = sum(1 for u in store.usage_since(user.email, time.time() - 86400) if u["model"] == "search:tavily")
+            if used >= BYOK_FREE_SEARCHES:
+                return _reject(f"Budget has been exceeded: free searches with your own key are limited to "
+                               f"{BYOK_FREE_SEARCHES} a day", 400, "budget_exceeded")
+            free = True
         if stop := paused():
             return stop
         feature, t0 = feature_of(request), time.monotonic()
@@ -209,21 +240,43 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
         if r.status_code >= 400:
             failed(user.email, "search:tavily", r.status_code, None, feature)
             return _reject(f"search upstream {r.status_code}", 502)
-        charge(user.email, "search:tavily", 0, 0, search_price_usd, feature, t0)
+        charge(user.email, "search:tavily", 0, 0, 0.0 if free else search_price_usd, feature, t0,
+               note="byok_free" if free else None)
         return {"results": [{"title": x.get("title", ""), "url": x.get("url", ""),
                              "snippet": (x.get("content") or "")[:800]}
                             for x in r.json().get("results", [])][:n]}
+
+    async def own_key(email: str) -> tuple[str | None, str | None]:
+        if byok is None:
+            return None, None
+        return await byok.key_for(email)
+
+    def own_failed(email: str, status: int, body) -> JSONResponse | None:
+        """BYOK 调用被 OpenAI 拒：key 不对 / 没钱 → 标在这把 key 上、通知本人一次，回引擎认得的错误类型。"""
+        st = byok_status_of(status, body)
+        if st is None:
+            return None
+        if store.byok_mark(email, st) and on_byok:
+            spawn(on_byok(email, st))
+        return _reject(BYOK_MSG[st], 400, f"byok_{st}")
 
     @app.post("/v1/chat/completions")
     async def chat(request: Request):
         user = who(request)
         if user is None:
             return _reject("unknown key", 401, "auth")
-        if user.balance_usd <= 0:
-            return _reject(f"Budget has been exceeded: balance {user.balance_usd:.4f} USD",
-                           400, "budget_exceeded")
-        if stop := paused():
-            return stop
+        try:
+            state, own = await own_key(user.email)
+        except Exception:                            # noqa: BLE001  KMS 一时不通：不改用平台 key，说清楚
+            return _reject(BYOK_MSG["unavailable"], 503, "byok_unavailable")
+        if state in ("invalid", "quota"):            # 他的 key 还没处理好：照样拒，不悄悄改扣平台额度
+            return _reject(BYOK_MSG[state], 400, f"byok_{state}")
+        if own is None:
+            if user.balance_usd <= 0:
+                return _reject(f"Budget has been exceeded: balance {user.balance_usd:.4f} USD",
+                               400, "budget_exceeded")
+            if stop := paused():
+                return stop
         feature, t0 = feature_of(request), time.monotonic()
         body = await request.json()
         model = body.get("model") or ""
@@ -232,33 +285,42 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
         stream = bool(body.get("stream"))
         if stream:                                   # 没有 usage 就没法记账：强制要
             body["stream_options"] = {"include_usage": True}
-        headers = {"Authorization": f"Bearer {openai_key}", "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {own or openai_key}", "Content-Type": "application/json"}
+
+        def bill(pt: int, ct: int, u: dict) -> None:
+            if own:                                  # 他自己付给 OpenAI：记 token，不扣额度
+                charge(user.email, model, pt, ct, 0.0, feature, t0, cached_of(u), note="byok")
+            else:
+                charge(user.email, model, pt, ct, cost_usd(prices, model, pt, ct), feature, t0, cached_of(u))
 
         if not stream:
             try:
                 r = await http.post(OPENAI_URL, json=body, headers=headers)
             except httpx.HTTPError:
-                failed(user.email, model, 502, {"error": {"type": "network"}}, feature)
+                failed(user.email, model, 502, {"error": {"type": "network"}}, feature, own=bool(own))
                 return _reject("upstream unreachable", 502, "upstream")
             out = r.json()
             if r.status_code >= 400:
-                failed(user.email, model, r.status_code, out, feature)
+                failed(user.email, model, r.status_code, out, feature, own=bool(own))
+                if own and (resp := own_failed(user.email, r.status_code, out)):
+                    return resp
             u = out.get("usage") or {}
             if r.status_code < 400:
-                pt, ct = u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0
-                charge(user.email, model, pt, ct, cost_usd(prices, model, pt, ct), feature, t0, cached_of(u))
+                bill(u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0, u)
             return JSONResponse(out, status_code=r.status_code)
 
         req = http.build_request("POST", OPENAI_URL, json=body, headers=headers)
         try:
             upstream = await http.send(req, stream=True)
         except httpx.HTTPError:
-            failed(user.email, model, 502, {"error": {"type": "network"}}, feature)
+            failed(user.email, model, 502, {"error": {"type": "network"}}, feature, own=bool(own))
             return _reject("upstream unreachable", 502, "upstream")
         if upstream.status_code >= 400:
             text = await upstream.aread()
             await upstream.aclose()
-            failed(user.email, model, upstream.status_code, text, feature)
+            failed(user.email, model, upstream.status_code, text, feature, own=bool(own))
+            if own and (resp := own_failed(user.email, upstream.status_code, text)):
+                return resp
             return JSONResponse(json.loads(text or b"{}"), status_code=upstream.status_code)
 
         async def relay():
@@ -279,7 +341,7 @@ def create_meter_app(store: Store, openai_key: str, prices: dict,
                 await upstream.aclose()
                 pt, ct = usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0
                 if pt or ct:
-                    charge(user.email, model, pt, ct, cost_usd(prices, model, pt, ct), feature, t0, cached_of(usage))
+                    bill(pt, ct, usage)
                 else:                            # 流在 usage 到达前断了：OpenAI 照样收钱，我们只能记下「有这么一次」
                     charge(user.email, model, 0, 0, 0.0, feature, t0, note="no_usage")
 

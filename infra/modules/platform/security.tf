@@ -31,6 +31,30 @@ resource "google_kms_crypto_key" "tenant_kek" {
   }
 }
 
+# 用户自带的 OpenAI API key（BYOK，见 cloud/gateway/gw/byok.py）：直接加密，AAD = 账户邮箱。
+# 权限故意拆开——公网入口的网关只能加密（存），只有不对公网的计量服务能解密（用）。
+resource "google_kms_crypto_key" "byok" {
+  name            = "byok"
+  key_ring        = google_kms_key_ring.main.id
+  rotation_period = "7776000s"
+  labels          = local.labels
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_kms_crypto_key_iam_member" "byok_encrypt" {
+  crypto_key_id = google_kms_crypto_key.byok.id
+  role          = "roles/cloudkms.cryptoKeyEncrypter"
+  member        = "serviceAccount:${google_service_account.sa["gateway"].email}"
+}
+
+resource "google_kms_crypto_key_iam_member" "byok_decrypt" {
+  crypto_key_id = google_kms_crypto_key.byok.id
+  role          = "roles/cloudkms.cryptoKeyDecrypter"
+  member        = "serviceAccount:${google_service_account.sa["meter"].email}"
+}
+
 resource "google_project_service_identity" "sql" {
   provider = google-beta
   project  = var.project_id

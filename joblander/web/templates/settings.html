@@ -85,6 +85,9 @@
     <div class="meta"><span id="me-credit">—</span> ｜ {{ _('评分、定制简历、brief 等 AI 生成按实际用量扣。') }}</div>
     <div class="meter" id="me-meter"><i style="width:0"></i></div></div>
     <a class="btn" href="/_gw/account">{{ _('用量与额度记录') }}</a></div>
+  <div class="row" id="me-byok" hidden><div class="body"><b>{{ _('自带 OpenAI API key') }}</b>
+    <div class="meta" id="me-byok-meta">{{ _('填上自己的 key，AI 记在你的 OpenAI 账户上，不扣额度。加密保存，网关本身解不开。') }}</div></div>
+    <a class="btn" href="/_gw/byok" id="me-byok-btn">{{ _('设置') }}</a></div>
   <div class="row" id="me-pay" hidden><div class="body"><b>{{ _('付费续用') }}</b>
     <div class="meta" id="me-pay-meta"></div></div>
     <button class="btn pri" id="me-pay-btn">{{ _('去付款') }}</button></div>
@@ -105,6 +108,19 @@ jlMe.then(me => {
   m.firstElementChild.style.width = (me.credit_usd > 0 ? Math.min(100, me.balance_usd / me.credit_usd * 100) : 0) + '%';
   m.classList.toggle('low', me.low);
   document.getElementById('me-admin').hidden = !me.admin;
+  if (me.byok) {                                             // 网关配了 BYOK 才有这一项
+    document.getElementById('me-byok').hidden = false;
+    const st = me.byok.status, meta = document.getElementById('me-byok-meta');
+    if (st === 'active') {
+      meta.textContent = {{ _('正在使用你自己的 key（末 4 位 {k}）：AI 不扣额度。')|jsq }}.replace('{k}', me.byok.last4);
+      document.getElementById('me-byok-btn').textContent = {{ _('管理')|jsq }};
+    } else if (st === 'invalid' || st === 'quota') {
+      meta.textContent = st === 'invalid' ? {{ _('你的 key（末 4 位 {k}）已失效，AI 暂停——换一把或删掉改用额度。')|jsq }}.replace('{k}', me.byok.last4)
+        : {{ _('你的 OpenAI 账户没余额了（key 末 4 位 {k}），AI 暂停——充值后重新启用。')|jsq }}.replace('{k}', me.byok.last4);
+      meta.style.color = 'var(--red)';
+      document.getElementById('me-byok-btn').textContent = {{ _('处理')|jsq }};
+    }
+  }
   if (me.pay) {
     document.getElementById('me-pay').hidden = false;
     document.getElementById('me-pay-meta').textContent = {{ _('{p} 一次，加 ${c} AI 额度。付款后一般 12 小时内开通，开通后发邮件告诉你。')|jsq }}

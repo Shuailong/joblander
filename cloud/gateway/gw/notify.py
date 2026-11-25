@@ -173,6 +173,28 @@ _USER = {
                "<p>Joblander is built by one person, and paying users are what keep it going. If you'd rather not pay yet, "
                "you can still request free credit in the same place — and if anything isn't working, just reply to this email.</p>"),
     },
+    "byok_invalid": {
+        "zh": ("你填的 OpenAI API key 不能用了",
+               "<p>你好，</p><p>你在 Joblander 填的自带 OpenAI API key（末 4 位 {last4}）刚被 OpenAI 拒绝了——"
+               "可能已过期、被删除或被撤销。在你换一把新的之前，夜间搜岗、评分等 AI 功能会暂停（数据都在）。</p>"
+               "<p><a href='{url}/_gw/byok'>去换一把 key</a>，或者删掉它、改用 Joblander 的额度。</p>"),
+        "en": ("Your OpenAI API key stopped working",
+               "<p>Hi,</p><p>OpenAI just rejected the API key you saved in Joblander (ending in {last4}) — it may have expired "
+               "or been revoked. Until you replace it, AI features such as nightly lead search and scoring are paused "
+               "(your data is safe).</p>"
+               "<p><a href='{url}/_gw/byok'>Replace the key</a>, or remove it to use Joblander credit instead.</p>"),
+    },
+    "byok_quota": {
+        "zh": ("你的 OpenAI 账户没余额了",
+               "<p>你好，</p><p>Joblander 用你自带的 OpenAI API key（末 4 位 {last4}）调用时，OpenAI 说这个账户的余额用完了。"
+               "AI 功能会暂停到你在 OpenAI 那边充值为止（数据都在）。</p>"
+               "<p>充好值后到 <a href='{url}/_gw/byok'>自带 key</a> 页面点「重新启用」即可；也可以删掉 key、改用 Joblander 的额度。</p>"),
+        "en": ("Your OpenAI account is out of credit",
+               "<p>Hi,</p><p>When Joblander used your own OpenAI API key (ending in {last4}), OpenAI said the account has run "
+               "out of credit. AI features are paused until you top up on OpenAI (your data is safe).</p>"
+               "<p>Once topped up, click “Re-enable” on the <a href='{url}/_gw/byok'>own key</a> page — or remove the key "
+               "to use Joblander credit instead.</p>"),
+    },
     "paid": {
         "zh": ("付款已收到，额度已开通",
                "<p>你好，</p><p>谢谢你的支持！付款已收到，已给 <b>{email}</b> 加上 <b>${amount}</b> AI 额度，"

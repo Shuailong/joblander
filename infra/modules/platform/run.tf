@@ -52,6 +52,7 @@ locals {
     SITE_BUCKET  = google_storage_bucket.site.name
     SITE_DOMAIN  = var.site_domain
     GW_BEHIND_LB = "0" # 直连 Cloud Run（域名映射）：X-Forwarded-For 末段就是客户端
+    BYOK_KMS_KEY = google_kms_crypto_key.byok.id # 自带 key：网关只加密
   })
   # 隐私 v2：生效日、会话事件进 Pub/Sub、关掉开关 / 删除账户的人每天从 BigQuery 清理
   gateway_v2_env = {
@@ -180,7 +181,7 @@ resource "google_cloud_run_v2_service" "meter" {
       }
       dynamic "env" {
         for_each = merge(var.gateway_settings, { GW_ROLE = "meter", GW_MODE = "gcp", GW_DB_HOST = local.sql_host,
-        GW_DB_NAME = "gateway", GW_DB_USER = "gateway" })
+        GW_DB_NAME = "gateway", GW_DB_USER = "gateway", BYOK_KMS_KEY = google_kms_crypto_key.byok.id })
         content {
           name  = env.key
           value = env.value

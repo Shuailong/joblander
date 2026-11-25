@@ -21,6 +21,7 @@ import httpx
 import uvicorn
 
 from gw.flyapi import Fly
+from gw.byok import KeyRing
 from gw.meter import create_meter_app
 from gw.notify import send_ai_alert, send_budget_alert
 from gw.store import Store
@@ -95,6 +96,12 @@ def build():
         site_bucket=env("SITE_BUCKET", ""),
         site_domain=env("SITE_DOMAIN", ""),
     )
+    byok_key = os.environ.get("BYOK_KMS_KEY", "")   # 自带 key：网关只有加密权限、计量只有解密权限（见 gw/byok.py）
+    if byok_key:
+        from gw.byok import KmsCipher
+        settings.byok_cipher = KmsCipher(byok_key)
+        if os.environ.get("BYOK_MODELS"):
+            settings.byok_models = [m.strip() for m in env("BYOK_MODELS").split(",") if m.strip()]
     if settings.mail_from:                   # 有了已验证域名，给管理员的通知也用它发
         settings.feedback_from = settings.mail_from
     if gcp() and not meter_only:
@@ -144,6 +151,11 @@ def build():
         except Exception:                                       # noqa: BLE001
             pass
 
+    async def on_byok(email: str, status: str) -> None:
+        """他自己的 key 失效 / 没钱：发信告诉本人（只在状态刚变时发一次）。"""
+        row = store.byok_get(email) or {}
+        store.enqueue_mail(email, f"byok_{status}", store.mail_lang(email), {"last4": row.get("last4", "")})
+
     if gcp() and os.environ.get("GW_ROLE") == "web":
         return web, None                     # 计量是另一个服务：上游 key 不进网关
     meter = create_meter_app(store, env("OPENAI_API_KEY"), prices,
@@ -153,7 +165,9 @@ def build():
                              on_low=on_low if settings.mail_from else None, on_error=on_error,
                              timezone=settings.timezone, trust_tenant_header=gcp(),
                              monthly_budget_usd=settings.monthly_budget_usd, on_budget=on_budget,
-                             openai_admin_key=env("OPENAI_ADMIN_KEY", ""))
+                             openai_admin_key=env("OPENAI_ADMIN_KEY", ""),
+                             byok=KeyRing(store, settings.byok_cipher) if settings.byok_cipher else None,
+                             on_byok=on_byok if settings.mail_from else None)
     return web, meter
 
 

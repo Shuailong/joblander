@@ -142,6 +142,8 @@ LinkedIn 与 MyCareersFuture 只用于读取<b>公开</b>岗位信息，不会�
 <li>主密钥由 Google Cloud KMS 托管、不导出；运营者不持有长期密钥，管理操作留审计记录。</li>
 <li>练兵场里运行的代码在单独的隔离沙箱里执行，没有任何权限、不能联网，接触不到其他数据。</li>
 <li>AI 调用经计量代理，平台的 OpenAI 密钥只在代理里。</li>
+<li>选择「自带 OpenAI API key」时：key 经 Google Cloud KMS 加密、绑定你的账户后存放，公网入口没有解密权限，只有计量代理在转发请求时解开；
+不记日志、不回显（只显示末 4 位）、不进导出。这时 AI 请求由你的 OpenAI 账户处理并计费，适用你与 OpenAI 之间的条款。删除 key 或删除账户即一并删除。</li>
 </ul>
 
 <h2>数据泄露</h2>
@@ -254,6 +256,10 @@ like the rest of your data and deleted with it.</p>
 <li>The master key is held in Google Cloud KMS and never exported; the operator holds no long-lived keys, and admin actions are audited.</li>
 <li>Code you run in Drills executes in a separate isolated sandbox with no permissions and no network access, out of reach of any other data.</li>
 <li>AI calls go through a metering proxy; the platform's OpenAI key only lives in that proxy.</li>
+<li>If you choose "bring your own OpenAI API key": the key is encrypted with Google Cloud KMS and bound to your account; the public
+gateway cannot decrypt it, only the metering proxy unlocks it to forward a request. It is never logged, shown back (only the last 4
+characters) or included in exports. AI requests are then processed and billed by your own OpenAI account under your terms with OpenAI.
+Removing the key or deleting your account deletes it.</li>
 </ul>
 
 <h2>Data breaches</h2>

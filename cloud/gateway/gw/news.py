@@ -15,6 +15,21 @@ SHOW_DAYS = 14
 KINDS = {"new": ("新功能", "New"), "better": ("改进", "Improved"), "status": ("服务状态", "Status")}
 
 NEWS = [
+    {"date": "2026-11-25", "kind": "status", "tone": "ok",
+     "zh": ("AI 功能已恢复；现在也可以自带 OpenAI key",
+            "11 月初起，平台用来调用 OpenAI 的密钥过期了，夜间搜岗、评分、尽调、定制简历等 AI 功能一直失败，"
+            "而我没有及时发现——这是我的问题，抱歉。现在已换上新的密钥，所有 AI 功能恢复正常；这段时间失败的调用都没有扣额度。<br><br>"
+            "<b>你的数据都在。</b><br><br>"
+            "另外新增：<b>自带 OpenAI API key</b>（设置 › 账户）。填上你自己的 key，AI 调用记在你的 OpenAI 账户上，不扣 Joblander 额度。"
+            "key 经 Google Cloud KMS 加密存放，网关本身解不开，页面只显示末 4 位。"),
+     "en": ("AI is back — and you can now bring your own OpenAI key",
+            "From early November, the key the platform uses to call OpenAI had expired, so nightly lead search, scoring, "
+            "research and tailored resumes kept failing — and I didn't catch it in time. That's on me; sorry. A new key is in "
+            "place and all AI features work again; failed calls during that time were not charged.<br><br>"
+            "<b>Your data is safe.</b><br><br>"
+            "Also new: <b>bring your own OpenAI API key</b> (Settings › Account). Add your own key and AI calls are billed to your "
+            "OpenAI account instead of your Joblander credit. The key is encrypted with Google Cloud KMS, the web gateway itself "
+            "can't decrypt it, and only the last 4 characters are ever shown.")},
     {"date": "2026-10-22", "kind": "status", "tone": "ok",
      "zh": ("服务已恢复（10-22 晚间短暂中断）",
             "新加坡时间 10 月 22 日 23:31 到 23:44，我们在调整服务器配置（降低运行成本，好让 Joblander 能长期免费 / 低价用下去），"
