@@ -14,5 +14,5 @@ steps:
       - |
         set -euo pipefail
         gcloud storage rsync site "gs://${_BUCKET}" --recursive --delete-unmatched-destination-objects \
-          --exclude '^\.vercel/.*|^\.gitignore$$' --project "${_PROJECT}"
+          --exclude '(^|/)\.DS_Store$$' --project "${_PROJECT}"
         curl -fsS --retry 5 --retry-delay 10 "https://${_SITE}/" >/dev/null

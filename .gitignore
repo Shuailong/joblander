@@ -1,26 +1,36 @@
-# 私有配置与数据 —— 永不入库
+# ---- 私有配置与数据：永不入库 ----
+# data/ 放本机的一切私有内容（也不进镜像，见 .dockerignore）：
+#   data/workspace/  本机实例的工作区（config.yaml 的 workspace_dir）
+#   data/samples/    手头的简历 / 资料样例（真人文件，只做本地测试输入）
+#   data/archive/    下线留档（Fly 网关最终库、private-history 打包等）
 config.yaml
 data/
 *.env
 .env*
+*.sqlite
+*.sqlite-*
 
-# Python
+# ---- Terraform：本地缓存、状态与真实变量值（锁文件要进） ----
+**/.terraform/
+*.tfstate
+*.tfstate.*
+infra/**/terraform.tfvars
+
+# ---- Python ----
+.venv/
 __pycache__/
 *.pyc
-.venv/
 .pytest_cache/
-
-# OS / editor
-.DS_Store
-.idea/
-.vscode/
-*.log
 *.egg-info/
 build/
 dist/
 
-# Terraform：本地缓存、状态与真实变量值不进仓库（锁文件要进）
-infra/**/.terraform/
-*.tfstate
-*.tfstate.*
-infra/**/terraform.tfvars
+# ---- 工具产物 ----
+*.log
+.playwright-mcp/
+.claude/settings.local.json
+
+# ---- OS / 编辑器 ----
+.DS_Store
+.idea/
+.vscode/

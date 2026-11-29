@@ -37,7 +37,7 @@ ENV=staging deploy/gcp/gwcli.sh users          # 预发
 | 引擎 / 网关代码 | 推 `main` → Cloud Build（`deploy/gcp/cloudbuild.yaml`）：测试（含 Postgres）→ 两枚镜像 → **自动发 staging** → 冒烟 |
 | 上生产 | Cloud Build 里手动跑「生产发布」触发器（`cloudbuild.prod.yaml`，`_TAG` 填 staging 验证过的提交短 SHA；需审批；只在 08:00–22:00）：迁移 → 各服务新版本先接 **10%** 流量 |
 | 转正 / 回滚 | 观察 1 小时没告警 → 跑「转正」触发器（`cloudbuild.promote.yaml`）；有问题带 `_ROLLBACK=1` 跑同一个触发器，流量全回上一版 |
-| 官网 `site/` | 推 `main` 且改了 `site/` → `cloudbuild.site.yaml` 同步到存储桶并刷 CDN（不再走 Vercel） |
+| 官网 `site/` | 推 `main` 后跑 `deploy/gcp/publish-site.sh`（把 origin/main 的 `site/` 同步到存储桶，网关按域名提供）。目前没有建 Cloud Build 触发器，推 `main` 本身不会发布；Vercel 项目已于 2026-11-29 删除 |
 | 基础设施 `infra/` | 本机 `terraform -chdir=infra/envs/prod plan` 看清楚再 `apply`（环境变量、规格、权限、DNS） |
 
 数据库变更只做「先扩后缩」：加表、加列可以；删列、改名等下一个版本——灰度期间新旧版本同时在跑。
