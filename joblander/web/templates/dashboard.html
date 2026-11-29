@@ -47,7 +47,7 @@
           <span><label>{{ _('时间') }}</label><input name="time" type="time" value="{{ p.time }}"></span>
           <span><label>{{ _('时长（分）') }}</label><input name="duration_min" type="number" value="{{ p.duration_min }}" style="width:80px"></span>
           <button class="btn pri" type="button" onclick="calApply(this)" title="{{ _('按详情创建 Google Calendar 事件——这一步就是逐次确认') }}">{{ _('确认建事件') }}</button>
-          <button class="btn danger" type="button" onclick="post('/api/proposal/reject',{file:'{{ p._file }}'},{btn:this,ok:{{ _('已否决')|jsq }},reload:true})">{{ _('否决') }}</button>
+          <button class="btn danger" type="button" onclick="rejectAsk(this,'{{ p._file }}')">{{ _('否决') }}</button>
         </form>
       </details>
     </div></div>
@@ -56,7 +56,7 @@
 </div>
 {% endif %}
 
-<div class="grid3" style="margin-top:12px">
+<div class="grid3 kpis3" style="margin-top:12px">
   <div class="card stat {{ 'alert' if overdue else 'ok' }}"><div class="k">{{ overdue|length }}</div><div class="t">{{ _('逾期 follow-up') }}</div></div>
   <div class="card stat {{ 'warn' if due else 'ok' }}"><div class="k">{{ due|length }}</div><div class="t">{{ _('今日到期') }}</div></div>
   <div class="card stat {{ 'alert' if pending else 'ok' }}"><div class="k">{{ pending|length }}</div><div class="t">{{ _('待批提案（长在各自属地）') }}</div></div>
@@ -98,7 +98,7 @@
   <div class="bd"><textarea id="diary-body" style="min-height:200px;font-size:13px">{{ p.body_entry }}</textarea></div>
   <div class="ft">
     <button class="btn pri" onclick="post('/api/proposal/amend_apply',{file:'{{ p._file }}',body_entry:gv('diary-body')},{btn:this,ok:{{ _('已定稿入日报')|jsq }},reload:true})">{{ _('定稿入日报') }}</button>
-    <button class="btn danger" onclick="post('/api/proposal/reject',{file:'{{ p._file }}'},{btn:this,ok:{{ _('已否决')|jsq }},reload:true})">{{ _('否决') }}</button>
+    <button class="btn danger" onclick="rejectAsk(this,'{{ p._file }}')">{{ _('否决') }}</button>
   </div>
 </div>
 {% endfor %}

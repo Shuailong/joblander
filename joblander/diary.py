@@ -27,17 +27,12 @@ DIARY_SYSTEM = """你是求职日记的代笔。输入今天各公司的战线�
 
 def today_battle_events(cfg, date: str) -> list[dict]:
     """各公司档案今天的战线事件（日记素材，也供指挥中心直接展示）。"""
-    from joblander.company import local_entries
-    base = cfg.workspace_dir / "18-companies"
+    from joblander.company import all_local_entries
     out: list[dict] = []
-    if not base.exists():
-        return out
-    for d in sorted(base.iterdir()):
-        if not d.is_dir():
-            continue
-        for e in local_entries(cfg, d.name):
+    for company, entries in all_local_entries(cfg).items():
+        for e in entries:
             if e.get("date") == date and e.get("kind") in BATTLE_KINDS:
-                out.append({"company": d.name, "kind": e.get("kind"),
+                out.append({"company": company, "kind": e.get("kind"),
                             "title": e.get("title") or "",
                             "summary": (e.get("summary") or
                                         (e.get("content_md") or "")[:300]),

@@ -126,6 +126,10 @@ def build_comp_report(cfg, llm, keywords: list[str] | None = None,
         keywords = (load_prefs(cfg).get("keywords") or [])[:6]
     if not keywords:
         raise ValueError("没有调研关键词——「新机会」页的侦察偏好里填 keywords，或调用时直接给")
+    from joblander.region import singapore_market
+    if not singapore_market(cfg):
+        raise ValueError("薪酬调研目前只有新加坡市场的数据（MyCareersFuture）；你的地点偏好不在新加坡，"
+                         "这份报告会误导你，所以没有生成")
 
     market = collect_market(keywords)
     stats = salary_stats(market)

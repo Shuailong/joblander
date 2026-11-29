@@ -1,4 +1,4 @@
-"""Fly Machines API 的最小封装：给新用户开一块卷 + 一台常开 machine，或把全体升级到新镜像。
+"""Fly Machines API 的最小封装：给新用户开一块卷 + 一台 machine，闲置时挂起 / 有人来再启动，或把全体升级到新镜像。
 
 用户 machine 不挂任何 services：公网不可达，只有网关经私网 <id>.vm.<app>.internal 访问。
 """
@@ -54,6 +54,19 @@ class Fly:
         await self._call("GET", f"/machines/{machine_id}/wait",
                          params={"state": "started", "timeout": timeout_s})
 
+    async def start_machine(self, machine_id: str) -> None:
+        """停着的冷启动；挂起的从快照恢复（约几百毫秒）。"""
+        await self._call("POST", f"/machines/{machine_id}/start")
+
+    async def suspend_machine(self, machine_id: str) -> None:
+        await self._call("POST", f"/machines/{machine_id}/suspend")
+
+    async def stop_machine(self, machine_id: str) -> None:
+        await self._call("POST", f"/machines/{machine_id}/stop")
+
+    async def machine_state(self, machine_id: str) -> str:
+        return (await self.get_machine(machine_id)).get("state", "")
+
     async def get_machine(self, machine_id: str) -> dict:
         return await self._call("GET", f"/machines/{machine_id}")
 
@@ -80,6 +93,13 @@ class Fly:
                 if i == tries - 1:
                     raise
                 await asyncio.sleep(min(2 * (i + 1), 10))
+
+    def url_for(self, user, path: str) -> str:
+        """转发目标：这个人自己的 machine（私网）。GCP 形态见 shared.SharedEngine。"""
+        return f"http://{self.address(user.machine_id)}:8899/{path}"
+
+    async def auth_headers(self, user) -> dict[str, str]:
+        return {"x-joblander-gateway": user.gateway_token}
 
     def address(self, machine_id: str) -> str:
         return f"{machine_id}.vm.{self.app}.internal"

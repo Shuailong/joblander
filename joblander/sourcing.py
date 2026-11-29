@@ -52,6 +52,42 @@ def save_prefs(cfg, patch: dict[str, Any]) -> dict[str, Any]:
     return prefs
 
 
+REJECT_LABELS = {"location": "地点不对", "seniority": "级别不对", "role": "岗位方向不对", "company": "不想去这家公司"}
+
+
+def _reject_stats_path(cfg) -> Path:
+    return cfg.workspace_dir / "19-sourcing" / "reject-stats.json"
+
+
+def note_reject(cfg, reason: str) -> None:
+    """否决时选的原因累计起来（最近 100 次），打分时告诉模型他真实在意什么。"""
+    if reason not in REJECT_LABELS:
+        return
+    p = _reject_stats_path(cfg)
+    try:
+        log = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+    except Exception:
+        log = []
+    log = (log + [[datetime.now(SGT).strftime("%Y-%m-%d"), reason]])[-100:]
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(log), encoding="utf-8")
+
+
+def reject_hint(cfg) -> str:
+    """「他最近否决的原因」一行（近 60 天，至少 3 次才算数）；没有就空。"""
+    p = _reject_stats_path(cfg)
+    try:
+        log = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+    except Exception:
+        return ""
+    since = (datetime.now(SGT) - timedelta(days=60)).strftime("%Y-%m-%d")
+    from collections import Counter
+    n = Counter(r for d, r in log if d >= since)
+    if sum(n.values()) < 3:
+        return ""
+    return "\n他最近否决的原因：" + "、".join(f"{REJECT_LABELS[k]} {v} 次" for k, v in n.most_common())
+
+
 def prefs_text(prefs: dict[str, Any]) -> str:
     """偏好 → fit 评估用的紧凑文本。"""
     lines = []
@@ -68,18 +104,20 @@ def prefs_text(prefs: dict[str, Any]) -> str:
     return "\n".join(lines) or "（未配置偏好）"
 
 
-def search_links(prefs: dict[str, Any]) -> list[dict[str, str]]:
-    """无 API 渠道的深链（人工半自动）：按偏好拼好，一键打开自己搜。"""
+def search_links(prefs: dict[str, Any], default_loc: str = "Singapore",
+                 mcf: bool = True) -> list[dict[str, str]]:
+    """无 API 渠道的深链（人工半自动）：按偏好拼好，一键打开自己搜。MCF 只在新加坡市场给。"""
     out = []
-    loc = (prefs.get("locations") or ["Singapore"])[0]
+    loc = (prefs.get("locations") or [default_loc])[0]
     for kw in (prefs.get("keywords") or [])[:5]:
         q = urllib.parse.quote(kw)
         out.append({"label": f"LinkedIn 24h · {kw}",
                     "url": f"https://www.linkedin.com/jobs/search/?keywords={q}"
                            f"&location={urllib.parse.quote(loc)}&f_TPR=r86400"})
-        out.append({"label": f"MCF · {kw}",
-                    "url": f"https://www.mycareersfuture.gov.sg/search?search={q}"
-                           f"&sortBy=new_posting_date"})
+        if mcf:
+            out.append({"label": f"MCF · {kw}",
+                        "url": f"https://www.mycareersfuture.gov.sg/search?search={q}"
+                               f"&sortBy=new_posting_date"})
     return out
 
 
@@ -96,6 +134,9 @@ FIT_SYSTEM = """你是求职作战系统的侦察评估官。对照候选人的�
 口径：5=高度对口马上看；4=对口；3=可看可不看；2=勉强/有硬伤；1=明显不符。
 纪律：**挑剔是你的职责——分数的价值在区分度，全给 4 分等于没评**。偏好中若给出薪酬过滤线，
 挂牌 band 明显低于线 → fit ≤ 2 并在 why 里点明；偏好未提的维度不猜。中介代招必进 flags。
+**地点**：偏好里给了地点时，岗位地点既不在这些城市 / 国家、也不是明确可远程（或远程范围不含候选人所在地）
+→ fit ≤ 2，flags 写「地点不符：<岗位地点>」；岗位没写地点的不扣分、标「地点未知」。
+偏好里若附了「他最近否决的原因」，那就是他真实的取舍：在这些维度上要更严（如常因级别否决 → 级别差一档就 ≤ 3）。
 没给 JD 正文时 req_gaps 给空数组，只按偏好打分。"""
 
 
@@ -124,7 +165,7 @@ def assess_fit(cfg, llm, lead: dict[str, Any], jd_text: str = "") -> dict[str, A
     profile = _profile_digest(cfg)
     from joblander.scribe import _strip_fences
     raw = llm.generate(
-        f"候选人偏好：\n{prefs_text(prefs)}\n\n"
+        f"候选人偏好：\n{prefs_text(prefs)}{reject_hint(cfg)}\n\n"
         f"候选人履历摘要：\n{profile or '（弹药库为空——req_gaps 全部标存疑）'}\n\n"
         f"岗位线索：\n{json.dumps(brief, ensure_ascii=False)}\n\n"
         f"JD 正文：\n{(jd_text or '（无）')[:6000]}",
@@ -321,6 +362,11 @@ def source_mcf(cfg, llm, days: int = 2, limit_per_kw: int = 20,
     if not keywords:
         run.log.append("sourcing.mcf_skipped", "joblander.sourcing", {"reason": "no_keywords"})
         return []
+    from joblander.region import singapore_market
+    if not singapore_market(cfg, run.prefs):        # MCF 只有新加坡的岗：海外用户搜了只会被拒，还白花评分的钱
+        run.log.append("sourcing.mcf_skipped", "joblander.sourcing",
+                       {"reason": "not_singapore", "locations": run.prefs.get("locations")})
+        return []
     for kw in keywords:
         try:
             jobs = mcf_search(kw, limit=limit_per_kw)
@@ -431,8 +477,13 @@ def source_linkedin(cfg, llm, days: int = 2, pages_per_kw: int = 1,
         keywords = keywords[:max_keywords]
     if not features(cfg)["linkedin"] or not keywords:
         return []
-    loc = (run.prefs.get("locations") or ["Singapore"])[0]
-    for kw in keywords:
+    from joblander.region import default_location
+    from joblander.targets import english_location, in_locations
+    # 前两个偏好地点都搜（以前只搜第一个：填了「班加罗尔、海德拉巴」的人永远看不到海德拉巴）
+    wanted = run.prefs.get("locations") or [default_location(cfg)]
+    locs = [english_location(l) for l in wanted][:2]
+    off_location = 0
+    for kw, loc in [(k, l) for k in keywords for l in locs]:
         for page in range(pages_per_kw):
             try:
                 cards = linkedin_search(kw, loc, hours=days * 24, start=page * 10)
@@ -442,6 +493,11 @@ def source_linkedin(cfg, llm, days: int = 2, pages_per_kw: int = 1,
             run.fetched += len(cards)
             for card in cards:
                 if not run.admit(card["id"], card["posted"], card["company"], card["title"]):
+                    continue
+                # LinkedIn 结果不够时会自己放宽地点（偏一点的城市尤其多）：卡片上的地点不在偏好里就不拉详情、不评分。
+                # 原先照样评分推给用户，「地点不对」占否决原因大半，每条还白花一次 AI 调用
+                if not in_locations(card, list(wanted) + locs):
+                    off_location += 1
                     continue
                 lead = linkedin_to_lead(card, lang=run.lang)
                 verdict = run.tracked(lead)
@@ -456,6 +512,9 @@ def source_linkedin(cfg, llm, days: int = 2, pages_per_kw: int = 1,
                 run.propose(lead, verdict, kw, card["id"])
             if len(cards) < 10:
                 break
+    if off_location:
+        run.log.append("lead.discarded", "joblander.sourcing.linkedin",
+                       {"reason": "off_location", "count": off_location, "locations": wanted})
     return run.finish(keywords)
 
 

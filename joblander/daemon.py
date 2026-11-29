@@ -25,6 +25,7 @@ class Daemon:
         self.state: dict[str, Any] = self._load_state()
         self._state_lock = threading.Lock()
         self._stop = threading.Event()
+        self.running: str | None = None      # 正在跑的 job：云端网关据此判断能不能让机器休眠
         self.jobs: list[tuple[str, Callable[[], Any]]] = [
             ("transcript_watch", self.job_transcript_watch),   # 每 tick
             ("calendar_watch", self.job_calendar_watch),       # 30min
@@ -86,6 +87,16 @@ class Daemon:
         if self.state.get(f"done.{key}") == today:
             return False
         self.state[f"done.{key}"] = today
+        return True
+
+    def _skip_idle(self, job: str) -> bool:
+        """云端版：账户 N 天没自己打开过，花 AI 钱的定时作业（夜扫、周报）就不跑，记一笔 job.skipped。
+        今天已标记跑过（_due_daily 在前），回来后次日照常；急的话「新机会」里点「立即搜」。"""
+        from joblander import activity
+        if not activity.idle(self.cfg):
+            return False
+        self._log().append("job.skipped", "daemon", {"job": job, "reason": "idle",
+                                                     "days": activity.idle_days()})
         return True
 
     # ---------- jobs ----------
@@ -260,7 +271,7 @@ class Daemon:
     def job_nightly_sourcing(self):
         """夜扫（W1 主动侦察）：他睡觉时按偏好抓 MCF 新岗 → fit 评分 → 待入池；晨起决策。
         Gmail 侧的 job alert 邮件由 30min 循环持续覆盖，夜扫不重复拉。"""
-        if not self._due_daily("sourcing", 2, 30):
+        if not self._due_daily("sourcing", 2, 30) or self._skip_idle("nightly_sourcing"):
             return
         from joblander.notify import notify
         from joblander.sourcing import source_all
@@ -295,7 +306,7 @@ class Daemon:
                    "http://127.0.0.1:8899/#diary")
 
     def job_weekly(self):
-        if not self._due_daily("weekly", 20, 0, weekday=6):
+        if not self._due_daily("weekly", 20, 0, weekday=6) or self._skip_idle("weekly_report"):
             return
         from joblander.notion import NotionClient
         from joblander.notify import notify
@@ -317,13 +328,21 @@ class Daemon:
     # ---------- 主循环 ----------
 
     def tick(self):
+        from joblander.llm import FEATURE
         for name, fn in self.jobs:
+            self.running = name
+            tok = FEATURE.set(f"job:{name}")            # 云端计量按它记这次作业的 AI 花费
             try:
                 fn()
             except Exception as e:                      # DLQ 语义：失败入账不静默
                 self._log().append("job.failed", "daemon",
                                    {"job": name, "error": str(e)[:300],
                                     "trace": traceback.format_exc()[-500:]})
+                from joblander.obs import log_event
+                log_event("job_failed", "WARNING", job=name, error=str(e))
+            finally:
+                FEATURE.reset(tok)
+                self.running = None
         self._save_state()
 
     def run_forever(self, interval: int = 60):
@@ -339,3 +358,43 @@ class Daemon:
 
     def stop(self):
         self._stop.set()
+
+
+# ---------- 进程外的状态写入与单轮调度（网页手动刷新 / 多租户） ----------
+
+def merge_state(cfg, updates: dict[str, Any]) -> dict[str, Any]:
+    """在常驻调度器之外更新状态文件：按账户加锁读-改-写，只动传进来的键。
+    网页的手动刷新时间戳（无常驻调度器时）与多租户的单轮调度都走这里。"""
+    from joblander.tenancy import tenant_lock
+    sp = cfg.workspace_dir / "08-events" / "daemon-state.json"
+    with tenant_lock("daemon-state"):
+        try:
+            state = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else {}
+        except Exception:
+            state = {}
+        state.update(updates)
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    return state
+
+
+def tick_once(cfg) -> bool:
+    """多租户：替当前账户跑一轮调度（Cloud Tasks 每分钟按账户投递一次）。
+
+    同一账户同时只跑一轮——上一轮的夜扫还没结束，这一轮直接跳过（返回 False）。
+    收尾时只把「本轮改过的键」合并回状态文件，不覆盖网页在这期间写进来的时间戳
+    （常驻调度器靠 patch_state 单写者解决同一问题，这里没有常驻进程）。"""
+    import copy
+
+    from joblander.tenancy import tenant_lock
+    with tenant_lock("daemon-tick", blocking=False) as got:
+        if not got:
+            return False
+        d = Daemon(cfg)
+        before = copy.deepcopy(d.state)
+        d._save_state = lambda: None          # 本轮结束统一合并
+        d.tick()
+        changed = {k: v for k, v in d.state.items() if before.get(k) != v}
+        if changed:
+            merge_state(cfg, changed)
+        return True

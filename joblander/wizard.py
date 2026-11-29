@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from typing import Any
 
 from joblander.config import update_config
@@ -19,11 +18,11 @@ from joblander.config import update_config
 SKIP_MARK = ("08-events", "setup-skipped")
 # 生成走后台任务、按钮可连点：不加锁的话几个任务同时过「已有弹药库」检查，
 # 各花一次钱、后完成的覆盖先完成的（云端实测：20 秒内跑了 3 次）
-_BOOTSTRAP_LOCK = threading.Lock()
 
 # Analyst 硬依赖 fx；向导给一张默认表（→ SGD），用户日后可在 config 里改
 DEFAULT_FX = {"SGD": 1.0, "USD": 1.34, "EUR": 1.45, "GBP": 1.70, "RMB": 0.186,
-              "HKD": 0.172, "JPY": 0.0089, "AUD": 0.88}
+              "HKD": 0.172, "JPY": 0.0089, "AUD": 0.88, "INR": 0.0156, "CAD": 0.97, "MYR": 0.30,
+              "NZD": 0.80, "AED": 0.365, "CHF": 1.55}
 DEFAULT_DISCOUNT = {"light": 1.0, "medium": 0.5, "heavy": 0.0}
 
 BANK_SYSTEM = """你把一份旧简历拆成「战绩弹药库」初稿。弹药库是之后所有定制简历、面试 brief 的唯一事实来源，所以：
@@ -35,7 +34,7 @@ BANK_SYSTEM = """你把一份旧简历拆成「战绩弹药库」初稿。弹药
   - intent：一句话求职意向（中文），按最近一段经历的方向与级别推断
   - keywords：2–4 个英文岗位名，就是招聘网站上会挂的 job title（如 "Product Manager"、"Data Engineer"），
     贴合他最近的方向与资历；不要技能词、不要公司名
-  - locations：1–2 个城市（英文），按简历里最近的工作地点；看不出就给 ["Singapore"]
+  - locations：1–2 个城市（英文），按简历里最近的工作地点；看不出就给空数组
   - exclude：明显不合适的标题词（如资深候选人排除 "Intern"、"Junior"），没有就空数组
 只输出 JSON：
 {"profile": {"name": "...", "contact": [{"text": "...", "href": "..."}]},
@@ -136,12 +135,11 @@ def bootstrap_from_resume(cfg, llm, resume_text: str) -> dict[str, Any]:
         raise ValueError("读不出简历文字——文件可能损坏或不是文字版，换一份 PDF 或 Word 再传")
     if len(text) < 200:
         raise ValueError("简历文字太少——可能是扫描版 PDF，换一份能选中文字的版本")
-    if not _BOOTSTRAP_LOCK.acquire(blocking=False):
-        raise ValueError("弹药库正在生成中——稍等一分钟，不用重复点")
-    try:
+    from joblander.tenancy import tenant_lock
+    with tenant_lock("bootstrap", blocking=False) as got:     # 按账户：多租户下别人生成不挡你
+        if not got:
+            raise ValueError("弹药库正在生成中——稍等一分钟，不用重复点")
         return _bootstrap(cfg, llm, text)
-    finally:
-        _BOOTSTRAP_LOCK.release()
 
 
 def bank_has_content(cfg) -> bool:
@@ -149,7 +147,9 @@ def bank_has_content(cfg) -> bool:
 
 
 def generating() -> bool:
-    return _BOOTSTRAP_LOCK.locked()
+    from joblander.tenancy import tenant_lock
+    with tenant_lock("bootstrap", blocking=False) as got:
+        return not got
 
 
 def _bootstrap(cfg, llm, text: str) -> dict[str, Any]:
@@ -198,10 +198,15 @@ def _guess_prefs(cfg, guess: dict) -> bool:
         return False
     save_prefs(cfg, {"intent": str(guess.get("intent") or "").strip(),
                      "keywords": keywords,
-                     "locations": clean(guess.get("locations"), 2) or ["Singapore"],
+                     "locations": clean(guess.get("locations"), 2) or [_default_location(cfg)],
                      "exclude": clean(guess.get("exclude"), 6),
                      "guessed": True})
     return True
+
+
+def _default_location(cfg) -> str:
+    from joblander.region import default_location
+    return default_location(cfg)
 
 
 def save_basics(cfg, target_tc: float, currency: str, redlines: list[str]) -> None:

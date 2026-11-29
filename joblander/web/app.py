@@ -26,6 +26,7 @@ from joblander import company as companyfile
 from joblander.applyops import apply_proposal, list_pending, reject_proposal
 from joblander.config import load_config
 from joblander.eventlog import EventLog
+from joblander.tasks import TASKS  # noqa: F401  （测试与旧代码按 dict 用它）
 
 from joblander.tz import LOCAL_TZ as SGT   # 单一来源，JOBLANDER_TZ 可覆盖
 from joblander.web.i18n import _ as _t      # 报错文案按界面语言（模板里的 _ 另行注入）
@@ -103,43 +104,21 @@ def md_to_html(text: str) -> str:
 
 
 # ---------- 后台任务（长 LLM 作业不锁页面：托盘可见、切页不丢、完成即提醒） ----------
-TASKS: dict[str, dict] = {}     # 内存注册表：产物全部落盘，状态可丢（重启即清）
+# 登记表按账户分开（多租户下在数据库里），见 joblander/tasks.py。TASKS 是当前账户的 dict 视图。
 
 
 def start_task(kind: str, label: str, fn) -> str:
-    import os
-    import threading
-    import time
-    import uuid
+    from joblander import tasks
     from joblander.web.i18n import _
-    tid = uuid.uuid4().hex[:8]
     label = _(label)                       # 请求上下文里定语言：托盘与提示都显示这一份
-    TASKS[tid] = {"id": tid, "kind": kind, "label": label, "status": "running",
-                  "started": time.time(), "result": None, "error": ""}
 
-    def run():
-        try:
-            TASKS[tid]["result"] = fn()
-            TASKS[tid]["status"] = "done"
-        except Exception as e:
-            TASKS[tid]["error"] = str(e)
-            TASKS[tid]["status"] = "error"
-            # TASKS 是内存注册表，失败条目 120 秒后就从 /api/tasks 消失、重启即清空。
-            # 不落盘的话，一次失败的生成除了当时那个红字提示，事后再无任何痕迹可查。
-            try:                       # start_task 是模块级函数，失败路径上现取 cfg
-                from joblander.config import load_config as _lc
-                EventLog(_lc().workspace_dir / "08-events" / "event-log.jsonl").append(
-                    "task.failed", "web", {"kind": kind, "label": label,
-                                           "error": str(e)[:300]})
-            except Exception:
-                pass
-        TASKS[tid]["ended"] = time.time()
+    def on_error(err: str) -> None:
+        # 托盘里的失败条目 2 分钟后消失：落一条事件，事后仍可查
+        from joblander.tenancy import current_cfg
+        EventLog(current_cfg().workspace_dir / "08-events" / "event-log.jsonl").append(
+            "task.failed", "web", {"kind": kind, "label": label, "error": err[:300]})
 
-    if os.environ.get("JOBLANDER_TASKS_SYNC"):    # 测试/脚本：内联执行同一条链路
-        run()
-    else:
-        threading.Thread(target=run, daemon=True, name=f"task-{kind}").start()
-    return tid
+    return tasks.start(kind, label, fn, on_error=on_error)      # 线程里带着发起请求的上下文（账户、功能名）
 
 
 _LOG_STATS: dict = {}
@@ -153,16 +132,19 @@ def _log_stats(log) -> tuple[int, dict[str, int]]:
         st = log.path.stat()
     except OSError:
         return 0, {}
+    from joblander.tenancy import tenant_id
+    slot = (tenant_id(), str(log.path))          # 多租户：指纹碰巧相同也不能串到别的账户
     key = (st.st_size, st.st_mtime_ns)
-    if _LOG_STATS.get("key") == key:
-        return _LOG_STATS["n"], _LOG_STATS["kinds"]
+    hit = _LOG_STATS.get(slot)
+    if hit and hit["key"] == key:
+        return hit["n"], hit["kinds"]
     n = 0
     kinds: dict[str, int] = {}
     for e in log.events():
         n += 1
         k = e.get("kind", "?")
         kinds[k] = kinds.get(k, 0) + 1
-    _LOG_STATS.update(key=key, n=n, kinds=kinds)
+    _LOG_STATS[slot] = {"key": key, "n": n, "kinds": kinds}
     return n, kinds
 
 
@@ -170,13 +152,14 @@ def recent_tasks() -> list[dict]:
     import time
 
     from joblander.web.i18n import _
+    from joblander import tasks
     now = time.time()
     out = []
-    for t in TASKS.values():
-        if t["status"] == "running" or now - t.get("ended", now) < 120:
-            # 任务线程里拿不到请求语言：报错在返回给浏览器时再按当前界面语言翻
-            out.append({k: t[k] for k in ("id", "kind", "label", "status")}
-                       | {"error": _(t["error"]) if t["error"] else "", "secs": int(now - t["started"])})
+    for t in tasks.recent():
+        # 任务线程里拿不到请求语言：报错在返回给浏览器时再按当前界面语言翻
+        out.append({k: t.get(k, "") for k in ("id", "kind", "label", "status")}
+                   | {"error": _(t["error"]) if t.get("error") else "",
+                      "secs": int(now - (t.get("started") or now))})
     return sorted(out, key=lambda t: -t["secs"])
 
 
@@ -207,7 +190,15 @@ def greeting(now: datetime) -> str:
 def create_app(with_daemon: bool = True) -> FastAPI:
     from contextlib import asynccontextmanager
 
-    cfg = load_config()
+    from joblander import runtime, tenancy
+    if runtime.is_multi():
+        # 多租户：所有账户共享这个进程。cfg 换成代理，每次取值都落到「当前请求的账户」；
+        # 账户由 cloud/engine.py 的中间件按网关令牌设置。调度器不在进程内跑（Cloud Tasks 按账户投递）。
+        cfg = tenancy.ConfigProxy()
+        with_daemon = False
+    else:
+        cfg = load_config()
+        tenancy.set_default_config(cfg)
     daemon = None
 
     @asynccontextmanager
@@ -217,6 +208,8 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             from joblander.daemon import Daemon
             daemon = Daemon(cfg)
             daemon.start_background()
+        from joblander import telemetry
+        telemetry.start()                        # 云端版才真的启动
         yield
         if daemon:
             daemon.stop()
@@ -267,6 +260,20 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         return await call_next(request)
 
     @app.middleware("http")
+    async def _home_country(request, call_next):
+        """云端版：网关按登录 IP 推算的国家（x-joblander-country）记进配置一次，搜岗地点、币种等默认值按它定；
+        用户自己填的地点偏好永远优先。本地版没有这个头，照旧按新加坡。"""
+        c = (request.headers.get("x-joblander-country") or "").upper()
+        from joblander import runtime
+        if runtime.is_cloud() and len(c) == 2 and c.isalpha() and not cfg.raw.get("home_country"):
+            from joblander.config import update_config
+            try:
+                update_config(cfg, {"home_country": c})
+            except OSError:
+                pass
+        return await call_next(request)
+
+    @app.middleware("http")
     async def _ui_lang(request, call_next):
         """界面语言：设置里选过的优先，否则跟浏览器。contextvar 随请求走，模板与报错都读它。"""
         from joblander.web import i18n
@@ -286,6 +293,37 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             except OSError:
                 pass
         return await call_next(request)
+
+    @app.middleware("http")
+    async def _usage_events(request, call_next):
+        """云端版：成功的请求记「方法 + 路由模板」，供网关后台画漏斗与功能使用（见 telemetry.py）；
+        处理请求期间把同一个名字设为当前功能，这次请求里的 AI 调用就记在它名下（llm.FEATURE）；
+        多租户且该账户开着行为数据时，另记一条「路由模板 + 状态码 + 耗时」（隐私 v2）。"""
+        from joblander import telemetry
+        if not telemetry.enabled():
+            return await call_next(request)
+        import time as _time
+
+        from starlette.routing import Match
+
+        from joblander.llm import FEATURE
+        path = next((getattr(r, "path", None) for r in app.router.routes
+                     if r.matches(request.scope)[0] == Match.FULL), None)
+        tok = FEATURE.set(f"{request.method} {path}" if path else "")
+        t0 = _time.monotonic()
+        try:
+            resp = await call_next(request)
+        finally:
+            FEATURE.reset(tok)
+        route = getattr(request.scope.get("route"), "path", None)
+        if resp.status_code < 400:
+            telemetry.record(request.method, route)
+            if (route and not route.startswith(telemetry.SKIP_PREFIX)
+                    and f"{request.method} {route}" not in telemetry.SKIP):
+                from joblander import activity
+                activity.note(cfg)                       # 最近一次自己打开：夜扫 / 周报只给来过的人跑
+        telemetry.behavior(request.method, route, resp.status_code, (_time.monotonic() - t0) * 1000)
+        return resp
 
     @app.middleware("http")
     async def _no_cache_html(request, call_next):
@@ -364,7 +402,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         kw.setdefault("lang", i18n.get_lang())
         kw.setdefault("i18n_js", i18n.JS_STRINGS if kw["lang"] == "en" else {})
         kw.setdefault("features", wizard.features(cfg))
-        kw.setdefault("cloud", bool(os.environ.get("JOBLANDER_GATEWAY_TOKEN")))
+        kw.setdefault("cloud", runtime.is_cloud())
         cred = cfg.workspace_dir / ".credentials"
         kw.setdefault("conn", {"gmail": (cred / "gmail_token.json").exists(),
                                "calendar": (cred / "calendar_token.json").exists()})
@@ -387,6 +425,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         redlines = [_re.sub(r"\\(.)", r"\1", p) for p in (rule or {}).get("patterns", [])]
         return tpl.TemplateResponse(request, "settings.html", ctx(
             "set", st=wizard.status(cfg), quote=pol.get("quote_input") or {},
+            cur_default=__import__("joblander.region", fromlist=["x"]).default_currency(cfg),
             currencies=list(wizard.DEFAULT_FX), redlines="\n".join(redlines),
             features=wizard.features(cfg), advanced=bool(advanced),
             **(_system_ctx() if advanced else {})))
@@ -415,13 +454,13 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return [scrub(x) for x in v] if isinstance(v, list) else v
 
         buf = io.BytesIO()
-        ws = Path(cfg.workspace_dir)
+        ws = cfg.workspace_dir
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("config.yaml", yaml.safe_dump(scrub(cfg.raw), allow_unicode=True, sort_keys=False))
             if ws.is_dir():
                 for f in sorted(ws.rglob("*")):
                     if f.is_file() and not f.is_symlink():
-                        z.write(f, "workspace/" + f.relative_to(ws).as_posix())
+                        z.writestr("workspace/" + f.relative_to(ws).as_posix(), f.read_bytes())
         name = f"joblander-data-{datetime.now(SGT):%Y%m%d}.zip"
         return Response(buf.getvalue(), media_type="application/zip",
                         headers={"content-disposition": f'attachment; filename="{name}"'})
@@ -596,6 +635,35 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         from joblander.sourcing import load_prefs, search_links
         from joblander.targets import load_status
         leads = _split_pending(list_pending(cfg))["lead"]
+        # 用户自己贴进来的：置顶单列、新的在前，不按分数折叠进「低匹配」（以前打分失败就被藏起来，像丢了一样）
+        def manual(p) -> bool:
+            if "manual" in p:
+                return bool(p["manual"])
+            # 加这个标记之前的旧提案：手动贴入的一定带原文摘要；自动渠道的摘要以「渠道名大写 + 空格」开头
+            src, ex = p.get("source_hint") or "", p.get("raw_excerpt") or ""
+            return bool(ex) and src != "gmail" and not (p.get("lead") or {}).get("target") \
+                and not ex.startswith(f"{src.upper()} ")
+        pasted = sorted((p for p in leads if manual(p)), key=lambda p: p.get("_file") or "", reverse=True)
+        leads = [p for p in leads if not manual(p)]
+        prefs = load_prefs(cfg)
+        tstatus = load_status(cfg)
+        # 目标公司单独一节、放最前：每家一张卡，有岗列岗，没岗也要说清楚为什么
+        targets = []
+        for t in prefs.get("targets") or []:
+            st = tstatus.get(t) or {}
+            name = st.get("name") or t
+            if any(g["name"].casefold() == name.casefold() for g in targets):
+                continue                          # 同一家填了两遍（名字 + 招聘页链接）：只显示一张卡
+            # 结论是按旧偏好搜出来的（地点改过，或升级前的旧记录没存地点）：别拿旧结论吓人，提示重搜
+            stale = bool(st.get("ts")) and not st.get("error") and \
+                [l.strip().casefold() for l in st.get("locs") or ["\0"]] != \
+                [l.strip().casefold() for l in prefs.get("locations") or []]
+            mine = [p for p in leads if (p.get("lead") or {}).get("target")
+                    and ((p.get("lead") or {}).get("company") or "").casefold() == name.casefold()]
+            mine.sort(key=lambda p: -(((p.get("fit") or {}).get("fit")) or 0))
+            targets.append({"entry": t, "name": name, "st": st, "items": mine, "stale": stale})
+        taken = {id(p) for g in targets for p in g["items"]}
+        leads = [p for p in leads if id(p) not in taken]
         glist: list[dict] = []
         for p in leads:
             name = (p.get("lead") or {}).get("company") or "公司未披露"
@@ -617,7 +685,6 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         ordered = sorted(glist, key=lambda g: -g["best"])
         good = [g for g in ordered if g["best"] >= 3]
         low = [g for g in ordered if g["best"] < 3]
-        prefs = load_prefs(cfg)
         state = {}
         sp = cfg.workspace_dir / "08-events" / "daemon-state.json"
         if sp.exists():
@@ -625,9 +692,9 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                 state = json.loads(sp.read_text(encoding="utf-8"))
             except Exception:
                 state = {}
-        mcf_last = _log().last("sourcing.mcf_run")   # 倒序早停，不再读整份日志
-        li_last = _log().last("sourcing.linkedin_run")
-        tg_last = _log().last("sourcing.targets_run")
+        runs = _log().last_many(["sourcing.mcf_run", "sourcing.linkedin_run", "sourcing.targets_run"])  # 只读一遍日志
+        mcf_last, li_last, tg_last = (runs["sourcing.mcf_run"], runs["sourcing.linkedin_run"],
+                                      runs["sourcing.targets_run"])
         bankp = cfg.workspace_dir / "03-materials" / "achievement-bank.md"
         bank = {"exists": bankp.exists(),
                 "kb": round(bankp.stat().st_size / 1024) if bankp.exists() else 0,
@@ -641,15 +708,17 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                 "kb": round(p.stat().st_size / 1024) if p.exists() else 0,
                 "mtime": datetime.fromtimestamp(p.stat().st_mtime, SGT)
                          .strftime("%Y-%m-%d") if p.exists() else ""})
+        from joblander.region import default_location, singapore_market
         from joblander.sourcing import _profile_digest
         return tpl.TemplateResponse(request, "sourcing.html", ctx(
-            "src", good=good, low=low, total=len(leads), prefs=prefs,
-            links=search_links(prefs), profile_files=profile_files, bank=bank,
+            "src", good=good, low=low, total=len(leads), prefs=prefs, targets=targets, pasted=pasted,
+            target_n=sum(len(g["items"]) for g in targets),
+            links=search_links(prefs, default_location(cfg), singapore_market(cfg, prefs)), profile_files=profile_files, bank=bank,
             target_status=load_status(cfg),
             digest_chars=len(_profile_digest(cfg)),
             li_last=li_last, tg_last=tg_last,
             gmail_last=(state.get("last.gmail_scan") or "")[:16].replace("T", " "),
-            mcf_last=mcf_last))
+            mcf_last=mcf_last, mcf_on=singapore_market(cfg, prefs)))
 
     @app.get("/company/{page_id}", response_class=HTMLResponse)
     def company_page(request: Request, page_id: str):
@@ -868,7 +937,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"report": out.name}
 
         tid = start_task("comp", "薪酬调研（W4）", run)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.get("/playbook", response_class=HTMLResponse)
     def playbook_page(request: Request):
@@ -1066,7 +1135,8 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                 snaps = []
                 _log().append("offers.compare_failed", "joblander.web", {"error": str(e)})
         return tpl.TemplateResponse(request, "offers.html",
-                                    ctx("pipe", offers=offers, snaps=snaps))
+                                    ctx("pipe", offers=offers, snaps=snaps,
+                                        cur_default=__import__("joblander.region", fromlist=["x"]).default_currency(cfg)))
 
     @app.get("/files/{rel:path}")
     def serve_file(rel: str):
@@ -1086,7 +1156,11 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             # CSP sandbox：照常渲染给人看，但剥夺脚本与同源身份——预览不受影响。
             headers["Content-Security-Policy"] = "sandbox; default-src 'none'; " \
                                                  "img-src data:; style-src 'unsafe-inline'"
-        return FileResponse(p, media_type=media, headers=headers)
+        if isinstance(p, Path):
+            return FileResponse(p, media_type=media, headers=headers)
+        import mimetypes
+        return Response(p.read_bytes(), headers=headers,
+                        media_type=media or mimetypes.guess_type(p.name)[0] or "application/octet-stream")
 
     # ---------- API（写操作 = 人在 UI 上的审批动作） ----------
 
@@ -1096,14 +1170,8 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         if daemon is not None:
             daemon.patch_state(updates)
             return
-        sp = cfg.workspace_dir / "08-events" / "daemon-state.json"
-        try:
-            state = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else {}
-        except Exception:
-            state = {}
-        state.update(updates)
-        sp.parent.mkdir(parents=True, exist_ok=True)
-        sp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        from joblander.daemon import merge_state
+        merge_state(cfg, updates)
 
     @app.post("/api/pull")
     def api_pull():
@@ -1121,6 +1189,14 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return JSONResponse({"error": _t("先在下方「搜索偏好」填目标岗位关键词或目标公司")}, status_code=400)
         tid = start_task("sourcing", "搜新机会",
                          lambda: source_all(cfg, _llm("flash"), days=days))
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
+
+    @app.post("/api/sourcing/targets/rescan")
+    def api_targets_rescan():
+        """目标公司卡片上的「按新设置重搜」：只重跑目标公司。"""
+        from joblander.targets import source_targets
+        tid = start_task("targets", "搜目标公司",
+                         lambda: {"proposals": len(source_targets(cfg, _llm("flash")))})
         return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/mcf/scan")
@@ -1169,7 +1245,11 @@ def create_app(with_daemon: bool = True) -> FastAPI:
 
     @app.post("/api/proposal/reject")
     def api_reject(file: str = Form(...), reason: str = Form("")):
-        return reject_proposal(cfg, file, reason)
+        out = reject_proposal(cfg, file, reason)
+        from joblander import telemetry
+        if telemetry.enabled():
+            telemetry.record_reject(reason)                 # 只报固定类别，不报岗位
+        return out
 
     @app.post("/api/proposal/amend_apply")
     async def api_amend_apply(request: Request):
@@ -1269,7 +1349,11 @@ def create_app(with_daemon: bool = True) -> FastAPI:
         if out is None:
             return JSONResponse({"error": "抽不出公司也抽不出岗位——按噪音忽略（已记账）"},
                                 status_code=400)
-        return {"proposal": out.name}
+        data = json.loads(out.read_text(encoding="utf-8"))
+        if "field_diffs" in data:                    # 已在作战室的公司：更新挂在公司档案页等批，别让人去新机会里找
+            return {"proposal": out.name, "followup": True, "company": data.get("company"),
+                    "url": f"/company/{data.get('notion_page_id')}#pending"}
+        return {"proposal": out.name, "url": "/sourcing#mine"}
 
     @app.post("/api/scribe")
     async def api_scribe(page_id: str = Form(...), transcript: str = Form(""),
@@ -1345,6 +1429,14 @@ def create_app(with_daemon: bool = True) -> FastAPI:
     def api_tasks():
         return recent_tasks()
 
+    @app.get("/api/busy")
+    def api_busy():
+        """云端网关问：现在能不能让这台机器休眠？有任务在跑（用户点的或定时 job）就不能。"""
+        from joblander import tasks as _tasks
+        tasks = _tasks.running_kinds()
+        job = daemon.running if daemon else None
+        return {"busy": bool(tasks or job), "tasks": tasks, "job": job}
+
     @app.post("/api/tasks/dismiss")
     def api_tasks_dismiss(id: str = Form(...)):
         t = TASKS.get(id)
@@ -1379,7 +1471,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"v": out["version"]["v"], "sentinel": out["sentinel"]}
         tid = start_task("resume_react", _t("定制简历 · {co}", co=co), run_customise)
         return {"ok": True, "chat": chat, "task": tid,
-                "label": f"定制简历 · {co}"}
+                "label": TASKS[tid]["label"]}           # 已按界面语言翻好的那一份（托盘与提示条一致）
 
     @app.post("/api/resume/reset")
     def api_resume_reset(page_id: str = Form(...)):
@@ -1417,7 +1509,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"interview": v.get("interview"),
                     "needs_user": len((out.get("coach") or {}).get("needs_user") or [])}
         tid = start_task("resume_eval", _t("招聘方评估 · {co}", co=co), run_eval)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/md/preview")
     def api_md_preview(text: str = Form("")):
@@ -1553,7 +1645,16 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             items = re.split(r"[\n,，]", form["targets"])
             patch["targets"] = list(dict.fromkeys(t.strip() for t in items if t.strip()))[:30]
         patch["guessed"] = False                 # 他亲手存过一次，就不再是「猜的」
-        save_prefs(cfg, patch)
+        from joblander.sourcing import load_prefs
+        before = load_prefs(cfg)
+        prefs = save_prefs(cfg, patch)
+        # 目标公司或地点改了：后台按新偏好重搜目标公司，不用他记得去点「立即搜」
+        changed = any(k in patch and patch[k] != before.get(k) for k in ("targets", "locations"))
+        if changed and prefs.get("targets"):
+            from joblander.targets import source_targets
+            tid = start_task("targets", "搜目标公司",
+                             lambda: {"proposals": len(source_targets(cfg, _llm("flash")))})
+            return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
         return {"ok": True}
 
     def _timeline_upsert(co: str, *, title_prefix: str, source: str, **kw):
@@ -1727,7 +1828,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
                     "rounds": 1 + len(d.get("trail", [])),
                     "facts": len(d.get("facts", [])), "seeds": fed}
         tid = start_task("research", _t("尽调 · {co}", co=co), run_deep)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/company/referral")
     def api_company_referral(page_id: str = Form(...)):
@@ -1752,7 +1853,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"matches": len(ref.get("matches") or [])}
 
         tid = start_task("referral", _t("内推匹配 · {co}", co=co), run)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/coordinator/slots")
     def api_coordinator_slots(page_id: str = Form(...), text: str = Form(...)):
@@ -1782,7 +1883,7 @@ def create_app(with_daemon: bool = True) -> FastAPI:
             return {"company": co, "best": (out["best"] or {}).get("start")}
 
         tid = start_task("slots", _t("排期参谋 · {co}", co=co), run)
-        return {"ok": True, "task": tid}
+        return {"ok": True, "task": tid, "label": TASKS[tid]["label"]}
 
     @app.post("/api/company/assess")
     def api_company_assess(page_id: str = Form(...)):

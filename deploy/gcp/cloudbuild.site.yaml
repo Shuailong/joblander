@@ -1,0 +1,18 @@
+# 官网：site/ 有变更时触发 → 同步到官网存储桶 → 检查首页（网关从存储桶取、缓存 60 秒；没有 CDN 了）。
+substitutions:
+  _PROJECT: joblander-prod
+  _BUCKET: joblander-prod-site
+  _SITE: ailayoff.me
+options:
+  logging: CLOUD_LOGGING_ONLY
+steps:
+  - id: sync
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        gcloud storage rsync site "gs://${_BUCKET}" --recursive --delete-unmatched-destination-objects \
+          --exclude '^\.vercel/.*|^\.gitignore$$' --project "${_PROJECT}"
+        curl -fsS --retry 5 --retry-delay 10 "https://${_SITE}/" >/dev/null

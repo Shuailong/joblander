@@ -183,6 +183,10 @@ def resolve_intake_text(cfg, text: str, source_hint: str = "paste") -> tuple[str
             "linkedin" if "linkedin.com" in t else "link")
 
 
+# 自动渠道（夜扫 / 邮箱扫描）调 intake 时用的来源；其余（贴入对话框里的 whatsapp / linkedin / email / paste）都算手动
+AUTO_SOURCES = {"gmail", "gmail_scan", "calendar"}
+
+
 def intake(cfg, llm, raw_text: str, source_hint: str = "paste",
            jd_file: str = "") -> Path | None:
     """贴入 → 抽取 → 查重 → 提案文件（12-intake/），不建任何行。
@@ -241,8 +245,9 @@ def intake(cfg, llm, raw_text: str, source_hint: str = "paste",
         fit = assess_fit(cfg, llm, lead, jd_text=raw_text)   # 来信原文常含 JD 要求
     except Exception:
         fit = {}
-    if not lead.get("comp_mentions") and lead.get("position"):
-        try:                                      # 对方没报薪资 → 补市场 band（决策要有数）
+    from joblander.region import singapore_market
+    if not lead.get("comp_mentions") and lead.get("position") and singapore_market(cfg):
+        try:                                      # 对方没报薪资 → 补市场 band（决策要有数；MCF 只有新加坡的数）
             from joblander.sourcing import market_band
             ref = market_band(lead["position"])
             if ref:
@@ -258,6 +263,7 @@ def intake(cfg, llm, raw_text: str, source_hint: str = "paste",
         "fit": fit,
         "raw_excerpt": re.sub(r"\s+", " ", raw_text)[:500],
         "jd_file": jd_file,
+        "manual": source_hint not in AUTO_SOURCES,   # 用户自己贴的：新机会页置顶单列，不按分数折叠
         "approved": None,
     }
     out_dir = cfg.workspace_dir / "12-intake"

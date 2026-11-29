@@ -48,6 +48,11 @@ THEME_TOGGLE_JS = ("function jlTheme(){var r=document.documentElement,dark=r.dat
                    "matchMedia('(prefers-color-scheme: dark)').matches;var t=dark?'light':'dark';r.dataset.theme=t;"
                    "try{localStorage.setItem('jl_theme',t)}catch(e){}}")
 LOGO = "/_gw/static/logo.svg"
+# 存到手机主屏幕：PNG 图标（iOS 不认 SVG）+ manifest；和应用页（base.html）用同一套
+APP_HEAD = ('<link rel="apple-touch-icon" href="/_gw/static/icon-180.png">'
+            '<link rel="manifest" href="/_gw/static/manifest.webmanifest">'
+            '<meta name="theme-color" content="#0F2724"><meta name="apple-mobile-web-app-title" content="joblander">'
+            '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">')
 
 # 线性图标（Lucide 风格，ISC 许可），继承 currentColor
 _PATHS = {
@@ -90,7 +95,7 @@ def icon(name: str, size: int = 16, width: float = 1.9) -> str:
 def _doc(title: str, body: str, extra_css: str = "", head: str = "", lang: str = "zh") -> HTMLResponse:
     return HTMLResponse(f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">{THEME_HEAD}{head}<title>{title}</title>
-<link rel="icon" href="{LOGO}" type="image/svg+xml">
+<link rel="icon" href="{LOGO}" type="image/svg+xml">{APP_HEAD}
 <style>{BASE_CSS}{extra_css}</style></head><body>{body}</body></html>""")
 
 
@@ -143,6 +148,13 @@ html[lang=zh] .eyebrow{letter-spacing:.2em}
 .side{display:grid;place-items:center;padding:40px 28px;background:var(--bg)}
 .card{width:100%;max-width:410px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:26px 32px 26px;box-shadow:var(--shadow-lg)}
 .card .top{display:flex;justify-content:flex-end;gap:8px;margin-bottom:38px}
+.news{display:flex;align-items:center;gap:9px;margin:-14px 0 26px;padding:9px 12px;border-radius:11px;text-decoration:none;
+  font-size:13px;line-height:1.4;color:var(--ink-2);background:var(--surface-2);border:1px solid var(--line);transition:border-color .15s}
+.news:hover{border-color:var(--line-strong);color:var(--ink)}
+.news b{color:var(--ink);font-weight:600} .news .d{color:var(--ink-3);font-variant-numeric:tabular-nums;flex:none}
+.news .go{margin-left:auto;color:var(--ink-3);flex:none}
+.news .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}
+.news .dot.ok,.news .dot.notice{background:#2E9E6B}.news .dot.warn{background:#D98A1C}
 .card h2{font-size:26px;font-weight:650;letter-spacing:-.02em;margin:0 0 6px}
 .card .sub{color:var(--ink-2);font-size:14.5px;margin:0 0 26px}
 .gbtn{display:flex;align-items:center;justify-content:center;gap:11px;height:48px;border-radius:11px;border:1px solid var(--line-strong);
@@ -191,6 +203,7 @@ LANDING_TEXT = {
                                                 ("3/5", "PM, Claims Automation", "Northwind Insure · MCF")],
    pv_stats=[("8", "活跃战线"), ("3", "本周面试"), ("1", "Offer")],
    fine='开源项目 · <a href="https://github.com/Shuailong/joblander">GitHub</a> · <a href="https://ailayoff.me">ailayoff.me</a>',
+   news_more="详情", changelog="更新日志",
    welcome="欢迎", sub="登录进入你的作战室。", google="用 Google 登录",
    invite="内测邀请制：请用被邀请的 Google 账号登录。新用户送 AI 试用额度。",
    checks=["资料存在你独立的加密空间（新加坡）", "AI 经 OpenAI API 处理，不用于训练模型", "只起草、从不替你发送；随时导出或彻底删除"],
@@ -212,6 +225,7 @@ LANDING_TEXT = {
                                                               ("3/5", "PM, Claims Automation", "Northwind Insure · MCF")],
    pv_stats=[("8", "Active"), ("3", "Interviews this week"), ("1", "Offer")],
    fine='Open source · <a href="https://github.com/Shuailong/joblander">GitHub</a> · <a href="https://ailayoff.me">ailayoff.me</a>',
+   news_more="Details", changelog="What's new",
    welcome="Welcome", sub="Sign in to your war room.", google="Continue with Google",
    invite="Invite-only beta: sign in with the Google account you were invited with. New users get free AI credit.",
    checks=["Stored in your own encrypted space (Singapore)", "AI via the OpenAI API — never used for training",
@@ -242,6 +256,10 @@ def landing(lang: str = "zh") -> HTMLResponse:
         f'</div></figure>' for k, h, d in t["shots"])
     to, label = t["switch"]
     gh = "https://github.com/Shuailong/joblander/issues"
+    from gw import news
+    n = news.latest()
+    news_html = (f'<a class="news" href="/_gw/news"><span class="dot {n["tone"]}"></span><span class="d">{n["date"][5:]}</span>'
+                 f'<b>{n[lg][0]}</b><span class="go">{t["news_more"]} →</span></a>' if n else "")
     body = f"""<div class="signin">
 <section class="hero">
   <a class="brand" href="/"><img src="{LOGO}" alt=""><span>joblander<i>.</i></span></a>
@@ -260,6 +278,7 @@ def landing(lang: str = "zh") -> HTMLResponse:
   <div class="card">
     <div class="top"><a class="tbtn" href="/_gw/lang?to={to}">{icon('globe', 14)}{label}</a>
       <button class="tbtn" onclick="jlTheme()" title="{t['theme']}" aria-label="{t['theme']}">{icon('moon', 14)}</button></div>
+    {news_html}
     <h2>{t['welcome']}</h2>
     <p class="sub">{t['sub']}</p>
     <a class="gbtn" href="/auth/login">{GOOGLE_G}{t['google']}</a>
@@ -268,6 +287,7 @@ def landing(lang: str = "zh") -> HTMLResponse:
     <ul class="checks">{checks}</ul>
     <div class="foot"><a href="{gh}" target="_blank" rel="noopener">{icon('github', 14)}GitHub</a>
       <a href="/_gw/privacy">{t['privacy']}</a>
+      <a href="/_gw/news">{t['changelog']}</a>
       <a href="{gh}" target="_blank" rel="noopener">{t['feedback']}</a></div>
   </div>
 </section>
@@ -350,24 +370,105 @@ poll();
 
 
 WAIT_TEXT = {
- "zh": dict(first="正在为你准备独立空间", again="你的空间正在重启", page="准备中 · joblander",
+ "zh": dict(first="正在为你准备独立空间", again="你的空间正在重启", back="欢迎回来，正在唤醒你的空间（数据都在）",
+   page="准备中 · joblander",
    steps=["分配专属存储", "启动你的引擎", "引擎热身，马上就好"],
    quips=["塔台已确认跑道，正在为你清场…", "给你的简历找停机位…", "给弹药库搬进货架…",
           "调试雷达：MCF、LinkedIn 信号就位…", "校准红线守卫…", "咖啡已经煮上了…", "最后检查起落架…"],
-   landed="已着陆，欢迎登机 🛬", retrying="上一次准备没成功，正在自动重试…"),
- "en": dict(first="Setting up your private space", again="Your space is restarting", page="Getting ready · joblander",
+   landed="已着陆，欢迎登机 🛬", retrying="上一次准备没成功，正在自动重试…你的数据都在，不会丢。"),
+ "en": dict(first="Setting up your private space", again="Your space is restarting",
+   back="Welcome back — waking up your space (your data is all there)", page="Getting ready · joblander",
    steps=["Allocating your storage", "Starting your engine", "Warming up — almost there"],
    quips=["Tower has cleared the runway for you…", "Finding a gate for your resume…", "Stocking the Arsenal shelves…",
           "Tuning the radar: MCF and LinkedIn signals locked…", "Calibrating the red-line guard…",
           "The coffee's on…", "Final landing-gear check…"],
-   landed="Touchdown — welcome aboard 🛬", retrying="The last attempt didn't finish — retrying automatically…"),
+   landed="Touchdown — welcome aboard 🛬",
+   retrying="The last attempt didn't finish — retrying automatically… Your data is safe."),
 }
 
 
-def waiting(first_time: bool, lang: str = "zh") -> HTMLResponse:
+# ---------- 唤醒等待页：引擎闲置缩到零后第一次打开（冷启动几秒），先给一句鼓励，就绪自动进 ----------
+
+WARM_TEXT = {
+ "zh": dict(page="马上就好 · joblander", title="正在唤醒你的作战室", sub="通常几秒钟就好",
+   landed="好了，欢迎回来 ✈️", slow="比平时慢了一点……再等等，或者刷新一下试试。",
+   quips=["找工作是一场长跑，你已经在路上了。", "每一份投递，都在把下一个 offer 拉近一点。",
+          "被拒不代表你不够好，只是还没遇到对的那一家。", "今天也辛苦了，喝口水，伸个懒腰。",
+          "你的经验是真的，你的价值也是。", "慢一点没关系，方向对就行。", "好机会常常比预期晚一点到。",
+          "你不是一个人在找。", "先把今天最重要的一件事做完就好。", "面试官也在找对的人——那个人可能就是你。"]),
+ "en": dict(page="Almost there · joblander", title="Waking up your War Room", sub="This usually takes a few seconds",
+   landed="All set — welcome back ✈️", slow="Taking a little longer than usual… hang on, or try refreshing.",
+   quips=["Job hunting is a marathon, and you're already running it.", "Every application brings the next offer a little closer.",
+          "A rejection doesn't mean you're not good enough — just not the right fit yet.",
+          "You've worked hard today. Grab some water and stretch.", "Your experience is real, and so is your value.",
+          "Slow is fine, as long as you're heading the right way.", "Good opportunities often arrive a little later than expected.",
+          "You're not searching alone.", "Just finish the one thing that matters most today.",
+          "Interviewers are looking for the right person too — it might be you."]),
+}
+
+WARM_CSS = """
+.sub{color:var(--ink-3);font-size:13.5px;margin-top:2px}
+.quip{margin:22px auto 0;max-width:420px;min-height:52px;font-size:16px;line-height:1.6;color:var(--ink-2)}
+.dots{display:inline-flex;gap:5px;margin-left:6px;vertical-align:middle}
+.dots i{width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.3;animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{40%{opacity:1;transform:translateY(-2px)}}
+@media (prefers-reduced-motion: reduce){.dots i{animation:none;opacity:.6}}
+"""
+
+WARM_JS = """
+const quips = QUIPS;
+let qi = Math.floor(Math.random() * quips.length);
+const q = document.getElementById('quip');
+q.textContent = quips[qi];
+setInterval(() => { q.style.opacity = 0;
+  setTimeout(() => { qi = (qi + 1) % quips.length; q.textContent = quips[qi]; q.style.opacity = 1; }, 400); }, 3600);
+const t0 = Date.now();
+async function wake(){
+  try {
+    const r = await fetch(location.href, {cache: 'no-store', credentials: 'same-origin', headers: {'x-jl-wait': '1'}});
+    if (r.ok || r.status < 500) {
+      document.getElementById('title').textContent = LANDED;
+      setTimeout(() => location.reload(), 350);   // 不能 location.replace(location.href)：地址带 #（如 /settings#account）时只算页内跳转，不会重新加载
+      return;
+    }
+  } catch (e) {}
+  if (Date.now() - t0 > 40000) document.getElementById('sub').textContent = SLOW;
+  setTimeout(wake, 2000);
+}
+wake();
+"""
+
+
+def warming(lang: str = "zh") -> HTMLResponse:
+    """引擎还没醒：先给这一页（纸飞机 + 一句鼓励的话），页面自己去叫醒引擎，好了就自动刷新进去。"""
+    import json as _json
+    t = WARM_TEXT["en" if lang == "en" else "zh"]
+    js = (f"const QUIPS = {_json.dumps(t['quips'], ensure_ascii=False)};"
+          f"const LANDED = {_json.dumps(t['landed'], ensure_ascii=False)};"
+          f"const SLOW = {_json.dumps(t['slow'], ensure_ascii=False)};" + WARM_JS)
+    plane = _PATHS["plane"].split("/>", 1)[1]
+    body = f"""<div class="stage">
+<div class="scene" aria-hidden="true">
+  <span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span>
+  <div class="runway"></div><span class="puff"></span>
+  <span class="plane"><svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor" fill-opacity=".18" stroke="currentColor"
+    stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{plane}</svg></span>
+</div>
+<h1 id="title">{t['title']}<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h1>
+<div class="sub" id="sub">{t['sub']}</div>
+<div class="quip" id="quip" aria-live="polite">{t['quips'][0]}</div>
+<noscript><meta http-equiv="refresh" content="3"></noscript>
+</div><script>{js}</script>"""
+    resp = _doc(t["page"], body, WAIT_CSS + WARM_CSS, lang=lang)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def waiting(first_time: bool, lang: str = "zh", back: bool = False) -> HTMLResponse:
     import json as _json
     t = WAIT_TEXT["en" if lang == "en" else "zh"]
-    title = t["first"] if first_time else t["again"]
+    title = t["back"] if back else t["first"] if first_time else t["again"]
     steps = "".join(('<li class="cur">' if i == 0 else "<li>") + f'<span class="d"></span>{x}</li>'
                     for i, x in enumerate(t["steps"]))
     js = (f"const QUIPS = {_json.dumps(t['quips'], ensure_ascii=False)};"
@@ -398,13 +499,17 @@ MSG = {
  "google_refused": ("Google 没有确认这次登录，请重试。", "Google didn't confirm this sign-in — please try again."),
  "unverified": ("这个 Google 账号的邮箱未验证。", "This Google account's email isn't verified."),
  "relogin": ("重新登录", "Sign in again"),
+ "maint_title": ("正在搬家", "Moving to new servers"),
+ "maint_body": ("joblander 正在搬到新的服务器，你的数据会原样搬过去。很快恢复，请稍后再来（这个页面会自己刷新）。",
+                "joblander is moving to new servers and your data is moving with it. We'll be back shortly — "
+                "this page refreshes on its own."),
  "beta": ("还在内测", "Invite-only beta"),
  "not_invited": ("{email} 还不在邀请名单里。我已经收到通知，加上后你直接回来登录就行；也可以找拉你进来的朋友催一下。",
                  "{email} isn't on the invite list yet. I've been notified — once you're added, just come back and sign in. "
                  "You can also nudge the friend who sent you here."),
- "not_invited_mail": ("{email} 还不在邀请名单里。申请我已经收到，确认邮件已发到这个邮箱；加上后会再发邮件通知你。",
-                      "{email} isn't on the invite list yet. I've got your request and sent a confirmation to this address — "
-                      "you'll get another email once you're in."),
+ "not_invited_mail": ("{email} 还不在邀请名单里。申请我已经收到，加上后会发邮件到这个邮箱通知你。",
+                      "{email} isn't on the invite list yet. I've got your request — you'll get an email at this address "
+                      "once you're in."),
  "account": ("账户", "Account"),
  "balance": ("AI 额度余额：<b>${bal}</b>（累计 ${credit}，已用 ${spent}）",
              "AI credit balance: <b>${bal}</b> (granted ${credit}, used ${spent})"),
@@ -414,6 +519,12 @@ MSG = {
  "export_acct": ("导出账户记录", "Export account records"),
  "privacy": ("隐私说明", "Privacy"),
  "unreachable_t": ("暂时连不上", "Temporarily unavailable"),
+ "down_t": ("服务升级中，马上回来", "Upgrading — back shortly"),
+ "down": ("我们正在调整服务器，暂时打不开。<b>你的数据都在，不会丢。</b>这个页面每 30 秒会自己刷新，好了就直接进去。"
+          "<br><br><a href='/_gw/news'>看看更新日志里的说明 →</a>",
+          "We're adjusting our servers, so Joblander is briefly unavailable. <b>Your data is safe.</b> "
+          "This page refreshes every 30 seconds and will take you in as soon as we're back."
+          "<br><br><a href='/_gw/news'>See the status note →</a>"),
  "unreachable": ("<h1>你的空间暂时没响应</h1><p>可能正在重启，几秒后自动重试。</p>",
                  "<h1>Your space isn't responding</h1><p>It may be restarting — retrying in a few seconds.</p>"),
 }
@@ -447,19 +558,38 @@ td.r{text-align:right;font-variant-numeric:tabular-nums} td.m{color:var(--ink-3)
 USAGE_TEXT = {
  "zh": dict(title="用量明细", back="返回设置", sub="AI 生成（评分、定制简历、brief……）按实际用量扣。",
             bal="剩余", credit="累计获得", spent="已用", day="最近 30 天", calls="次数", cost="花费", empty="最近 30 天还没有用量",
-            export="导出账户记录（JSON）", privacy="隐私说明", call_unit="次"),
+            export="导出账户记录（JSON）", privacy="隐私说明", call_unit="次",
+            grants="额度记录", g_empty="还没有额度记录",
+            g_paid="付费续用", g_trial="注册赠送（免费试用）", g_request="额度申请批准", g_gift="赠送"),
  "en": dict(title="Usage", back="Back to settings", sub="AI generation (scoring, tailored resumes, briefs…) is charged by actual use.",
             bal="Remaining", credit="Granted", spent="Used", day="Last 30 days", calls="Calls", cost="Cost", empty="No usage in the last 30 days",
-            export="Export account records (JSON)", privacy="Privacy", call_unit=""),
+            export="Export account records (JSON)", privacy="Privacy", call_unit="",
+            grants="Credit history", g_empty="No credit records yet",
+            g_paid="Paid top-up", g_trial="Sign-up bonus (free trial)", g_request="Credit request approved", g_gift="Gift"),
 }
 
 
+def grant_kind(reason: str) -> str:
+    """额度流水的原因归成几类给用户看（原文里可能有管理员邮箱等内部信息，不直接显示）。"""
+    if reason == "paid":
+        return "g_paid"
+    if reason.startswith("免费试用"):
+        return "g_trial"
+    if reason.startswith("额度申请"):
+        return "g_request"
+    return "g_gift"
+
+
 def usage_page(*, email: str, balance: float, credit: float, spent: float,
-               days: list[tuple[str, int, float]], lang: str = "zh") -> HTMLResponse:
+               days: list[tuple[str, int, float]], lang: str = "zh",
+               grants: list[tuple[str, str, float]] | None = None) -> HTMLResponse:
+    """grants：[(日期, 原因原文, 金额)]，新的在前。"""
     t = USAGE_TEXT["en" if lang == "en" else "zh"]
     pct = 0 if credit <= 0 else max(0, min(100, round(balance / credit * 100)))
     rows = "".join(f'<tr><td>{d}</td><td class="r m">{n}{t["call_unit"]}</td><td class="r">${c:.2f}</td></tr>'
                    for d, n, c in days)
+    grows = "".join(f'<tr><td>{d}</td><td class="m">{t[grant_kind(r)]}</td><td class="r">+${a:.2f}</td></tr>'
+                    for d, r, a in grants or [])
     body = f"""<div class="wrap">
 <div class="top"><a href="/"><img src="{LOGO}" alt="joblander"></a>
   <a class="back" href="/settings#account">← {t['back']}</a></div>
@@ -470,9 +600,112 @@ def usage_page(*, email: str, balance: float, credit: float, spent: float,
 <div class="meter" title="{pct}%"><i style="width:{pct}%"></i></div>
 <h2>{t['day']}</h2>
 <div class="card">{f'<table>{rows}</table>' if rows else f'<div class="empty">{t["empty"]}</div>'}</div>
+<h2 id="credit">{t['grants']}</h2>
+<div class="card">{f'<table>{grows}</table>' if grows else f'<div class="empty">{t["g_empty"]}</div>'}</div>
 <div class="links"><a href="/_gw/export">{t['export']}</a><a href="/_gw/privacy">{t['privacy']}</a></div>
 </div>"""
     return _doc(f"{t['title']} · joblander", body, extra_css=USAGE_CSS, lang=lang)
+
+
+# ---------- 自带 OpenAI key（BYOK）----------
+
+BYOK_CSS = USAGE_CSS + """
+.state{display:flex;align-items:center;gap:10px;padding:14px 0}
+.state b{font-variant-numeric:tabular-nums} .dot{width:9px;height:9px;border-radius:50%;background:var(--ink-3);flex:none}
+.dot.on{background:var(--accent)} .dot.bad{background:var(--red)}
+.state .sp{flex:1}
+form.inline{display:inline}
+.tbtn.danger{color:var(--red)}
+.keyform{padding:14px 0;display:flex;gap:8px;flex-wrap:wrap}
+.keyform input{flex:1;min-width:220px;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;padding:10px 12px;border-radius:10px;
+  border:1px solid var(--line-strong);background:var(--bg);color:var(--ink)}
+.note{font-size:13.5px;color:var(--ink-2);margin:0 0 22px}
+.note li{margin:4px 0}
+.flash{border-radius:10px;padding:10px 14px;margin:0 0 18px;font-size:14px;background:var(--accent-soft)}
+.flash.bad{background:color-mix(in srgb,var(--red) 12%,var(--surface));color:var(--ink)}
+"""
+
+BYOK_TEXT = {
+    "zh": dict(
+        title="自带 OpenAI API key", back="返回设置",
+        sub="填上你自己的 OpenAI key，AI 调用直接记在你的 OpenAI 账户上，不再扣 Joblander 的额度。",
+        none="还没有填", active="正在使用", invalid="已失效（OpenAI 拒绝了这把 key）",
+        quota="你的 OpenAI 账户没余额了", ending="末 4 位", save="保存并验证", replace="换一把",
+        delete="删除", reenable="重新启用", placeholder="sk-proj-…",
+        how="安全与使用说明",
+        notes=["key 用 Google Cloud KMS 加密后才存进数据库，加密时绑定你的账户；网关本身<b>没有解密权限</b>，"
+               "只有不对公网的计量服务在转发请求的那一刻才解开，明文不落日志、不回到浏览器（页面只显示末 4 位）。",
+               "建议在 OpenAI 后台为 Joblander <b>单独建一个项目和 key</b>，并设好月度花费上限；不用了随时在这里删掉，或在 OpenAI 那边撤销。",
+               "要能用 <b>{models}</b> 这几个模型。保存前会先拿它问一次 OpenAI（不花钱），填错的会当场提示。",
+               "用自带 key 时：AI 不扣额度，也不受平台月度预算限制；公司调研的搜索仍走平台——"
+               "有额度照常扣，额度用完后每天免费 {searches} 次。",
+               "key 失效或你的 OpenAI 账户没钱时，AI 功能会暂停并发邮件告诉你，<b>不会自动改扣 Joblander 额度</b>。"],
+        m_saved="已保存并验证通过，接下来的 AI 调用都走你自己的 key。", m_deleted="已删除，之后改用 Joblander 额度。",
+        m_reenabled="已重新启用。", m_format="这看起来不是 OpenAI 的 API key（应以 sk- 开头）。",
+        m_invalid="OpenAI 说这把 key 无效或已过期。", m_model="这把 key 用不了模型 {detail}——检查一下项目的模型权限。",
+        m_upstream="暂时连不上 OpenAI，过一会儿再试。", m_slow="试得太频繁了，过一小时再试。",
+        m_kms="保存失败（加密服务暂时不可用），过一会儿再试。"),
+    "en": dict(
+        title="Your own OpenAI API key", back="Back to settings",
+        sub="Add your own OpenAI key and AI calls are billed to your OpenAI account instead of your Joblander credit.",
+        none="Not set", active="In use", invalid="Not working (OpenAI rejected this key)",
+        quota="Your OpenAI account is out of credit", ending="ending in", save="Save and verify", replace="Replace",
+        delete="Remove", reenable="Re-enable", placeholder="sk-proj-…",
+        how="Security and usage",
+        notes=["The key is encrypted with Google Cloud KMS, bound to your account, before it is stored. The web gateway "
+               "itself <b>cannot decrypt it</b>; only the internal metering service unlocks it at the moment it forwards a "
+               "request. It is never logged or sent back to the browser (this page only shows the last 4 characters).",
+               "We recommend creating a <b>separate OpenAI project and key</b> for Joblander with a monthly spend limit. "
+               "Remove it here, or revoke it on OpenAI, whenever you like.",
+               "It needs access to <b>{models}</b>. We check with OpenAI before saving (free), so a wrong key is caught right away.",
+               "With your own key, AI is not charged to your credit and is not affected by the platform's monthly budget. "
+               "Company-research searches still go through the platform: charged to credit while you have it, then "
+               "{searches} free per day.",
+               "If the key stops working or your OpenAI account runs out of credit, AI features pause and we email you — "
+               "<b>we never silently switch to charging your Joblander credit</b>."],
+        m_saved="Saved and verified. AI calls now use your own key.", m_deleted="Removed. Joblander credit is used from now on.",
+        m_reenabled="Re-enabled.", m_format="That doesn't look like an OpenAI API key (it should start with sk-).",
+        m_invalid="OpenAI says this key is invalid or expired.",
+        m_model="This key can't use the model {detail} — check the project's model permissions.",
+        m_upstream="Couldn't reach OpenAI just now; try again shortly.", m_slow="Too many attempts; try again in an hour.",
+        m_kms="Couldn't save (encryption service unavailable); try again shortly."),
+}
+
+
+def byok_page(*, email: str, row: dict | None, lang: str = "zh", flash: str = "", detail: str = "",
+              models: list[str] | None = None, searches: int = 30) -> HTMLResponse:
+    t = BYOK_TEXT["en" if lang == "en" else "zh"]
+    esc = _html.escape
+    good = flash in ("saved", "deleted", "reenabled")
+    fl = (f'<div class="flash{"" if good else " bad"}" role="status">'
+          f'{esc(t["m_" + flash].format(detail=detail))}</div>') if f"m_{flash}" in t else ""
+    form = (f'<form method="post" action="/_gw/byok" class="keyform" autocomplete="off">'
+            f'<input name="key" type="password" required spellcheck="false" autocomplete="off" '
+            f'placeholder="{t["placeholder"]}" aria-label="API key">'
+            f'<button class="btn" type="submit">{t["save"]}</button></form>')
+    if row:
+        st = row["status"]
+        dot = "on" if st == "active" else "bad"
+        actions = ""
+        if st == "quota":
+            actions += (f'<form class="inline" method="post" action="/_gw/byok/reenable">'
+                        f'<button class="tbtn" type="submit">{t["reenable"]}</button></form>')
+        actions += (f'<form class="inline" method="post" action="/_gw/byok/delete">'
+                    f'<button class="tbtn danger" type="submit">{t["delete"]}</button></form>')
+        state = (f'<div class="state"><span class="dot {dot}"></span><span>{t.get(st, st)} · {t["ending"]} '
+                 f'<b>{esc(row["last4"])}</b></span><span class="sp"></span>{actions}</div>')
+        card = f'{state}<details><summary class="m">{t["replace"]}</summary>{form}</details>'
+    else:
+        card = f'<div class="state"><span class="dot"></span><span>{t["none"]}</span></div>{form}'
+    notes = "".join(f"<li>{n.format(models=esc(', '.join(models or [])), searches=searches)}</li>" for n in t["notes"])
+    body = f"""<div class="wrap">
+<div class="top"><a href="/"><img src="{LOGO}" alt="joblander"></a>
+  <a class="back" href="/settings#account">← {t['back']}</a></div>
+<h1>{t['title']}</h1><p class="sub">{esc(email)} · {t['sub']}</p>
+{fl}<div class="card">{card}</div>
+<h2>{t['how']}</h2><ul class="note">{notes}</ul>
+</div>"""
+    return _doc(f"{t['title']} · joblander", body, extra_css=BYOK_CSS, lang=lang)
 
 
 def msg(key: str, lang: str, **kw) -> str:
@@ -529,9 +762,13 @@ _PRIV = {
 <li><b>账户</b>：Google 登录只取你的<b>邮箱地址</b>（权限范围 openid + email），看不到你的邮件、日历或通讯录。</li>
 <li><b>你提供的内容</b>：简历、战绩库、目标薪资与红线、公司档案、面试笔记、你贴进来的邀约或 JD。</li>
 <li><b>系统生成的内容</b>：匹配评估、尽调报告、面试 brief、定制简历、日记与周报。</li>
-<li><b>用量记录</b>：每次 AI 调用的模型、token 数、费用与时间（用于额度计费）。</li>
-<li><b>反馈</b>：你主动提交的反馈内容、所在页面和浏览器标识。</li>
+<li><b>用量记录</b>：每次 AI 调用的模型、token 数、费用、耗时、时间，以及是哪个功能发起的（只记功能名称，如「定制简历」，不含内容），用于额度计费与核算各功能的成本。</li>
+<li><b>反馈</b>：你主动提交的反馈内容（含你附上的截图）、所在页面和浏览器标识。</li>
+<li><b>功能使用记录</b>：你用了哪些页面和功能、什么时候用的（只记功能名称与时间，不含公司名、简历或任何你写的内容），以及否决机会时选的原因类别（如「地点不对」，不含是哪个岗位），用于看大家卡在哪一步、改进产品。</li>
+<li><b>使用日期</b>：你哪天打开过应用（只记日期，不记做了什么），用于统计活跃人数。</li>
 <li><b>技术日志</b>：请求时间、状态码、IP 地址，用于排障与防滥用；不记录页面路径与内容。</li>
+<li><b>大致所在地</b>：最近一次登录（含未受邀的登录）或当天首次访问时的 IP，以及据此离线推算的国家 / 省份 / 城市（用镜像内的 IP 库查，不把 IP 发给任何第三方），用于看用户来自哪里，并把国家告诉你自己的空间，让搜岗地点、币种等默认值按你所在的国家来定；只保留最新一条，删除账户或清除未受邀记录时一并删除。IP 定位数据来自 <a href="https://db-ip.com">DB-IP</a>。</li>
+<li><b>从哪来</b>：第一次登录（含未受邀的登录）时，你是从哪个网站点过来的（只记网站域名，不记具体网址）以及链接上的推广标签（utm 参数），用于了解大家是怎么知道这里的；删除账户或清除未受邀记录时一并删除。</li>
 <li><b>未受邀的登录</b>：没在邀请名单的人登录时，记下邮箱、尝试次数与时间，并通知运营者以便邀请；获邀或被清除时即删除。</li>
 </ul>
 
@@ -606,9 +843,13 @@ project's author as a free, invite-only beta. "I" below means the operator.</p>
 <li><b>Account</b>: Google sign-in only shares your <b>email address</b> (scopes openid + email) — not your mail, calendar or contacts.</li>
 <li><b>What you provide</b>: resume, achievement bank, target pay and red lines, company files, interview notes, invitations or JDs you paste.</li>
 <li><b>What the system generates</b>: fit assessments, research reports, interview briefs, tailored resumes, diaries and weekly reports.</li>
-<li><b>Usage records</b>: model, tokens, cost and time of each AI call (for credit metering).</li>
-<li><b>Feedback</b>: what you submit, the page you were on and your browser's user agent.</li>
+<li><b>Usage records</b>: model, tokens, cost, duration and time of each AI call, and which feature made it (the feature name only, e.g. "tailor resume" — no content), for credit metering and working out what each feature costs.</li>
+<li><b>Feedback</b>: what you submit (including any screenshots you attach), the page you were on and your browser's user agent.</li>
+<li><b>Feature usage</b>: which pages and features you used and when (the feature name and time only — no company names, resume or anything you wrote), plus the reason category you pick when rejecting a lead (e.g. "wrong location" — not which role), to see where people get stuck and improve the product.</li>
+<li><b>Days of use</b>: which days you opened the app (the date only, not what you did), to count active users.</li>
 <li><b>Technical logs</b>: request time, status code and IP address for troubleshooting and abuse prevention; page paths and content are not logged.</li>
+<li><b>Approximate location</b>: the IP of your latest sign-in (including uninvited ones) or first visit of the day, and the country / region / city looked up from it offline (an IP database inside the server — the IP isn't sent to any third party), to see where users come from, and the country is passed to your own space so defaults such as job-search location and currency fit where you are. Only the latest one is kept, and it's deleted with your account or with an uninvited-sign-in record. IP geolocation by <a href="https://db-ip.com">DB-IP</a>.</li>
+<li><b>Where you came from</b>: at your first sign-in (including uninvited ones), the website you came from (its domain only, not the full address) and any campaign tags on the link (utm parameters), to learn how people find this; deleted with your account or with an uninvited-sign-in record.</li>
 <li><b>Uninvited sign-ins</b>: if you sign in without an invite, your email, attempt count and time are kept and the operator is notified so they can invite you; the record is deleted once you're invited or it's cleared.</li>
 </ul>
 
@@ -684,6 +925,12 @@ _CONSENT = {
 }
 
 
+if __import__("os").environ.get("GW_MODE") == "gcp":     # GCP 形态：隐私说明 v2（见 privacy_v2.py）
+    from gw import privacy_v2 as _v2
+    PRIVACY_VERSION = _v2.VERSION
+    _PRIV, _CONSENT = _v2.PRIV, _v2.CONSENT
+
+
 def privacy(lang: str = "zh") -> HTMLResponse:
     lg = "en" if lang == "en" else "zh"
     t = _PRIV[lg]
@@ -700,6 +947,47 @@ def privacy(lang: str = "zh") -> HTMLResponse:
     return _doc(t["title"], body, PRIVACY_CSS, lang=lg)
 
 
+def _analytics_choice(t: dict) -> str:
+    """v2：「帮助改进产品」开关，默认打开（通知 + 可关闭）；v1 没有这一项。"""
+    if not t.get("analytics"):
+        return ""
+    return (f'\n  <label><input type="checkbox" name="analytics" value="1" checked>'
+            f'<span>{t["analytics"]}<br><small class="no">{t["analytics_note"]}</small></span></label>')
+
+
+NEWS_CSS = PRIVACY_CSS + """
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}
+.dot.ok,.dot.notice{background:#2E9E6B}.dot.warn{background:#D98A1C}
+.item{padding:20px 0;border-top:1px solid var(--line)} .item:first-of-type{border-top:0}
+.item h2{display:flex;align-items:center;gap:10px;margin:4px 0 8px}
+.item time{color:var(--ink-3);font-size:13px;font-variant-numeric:tabular-nums}
+.item p{margin:0;line-height:1.7}
+.item .meta{display:flex;align-items:center;gap:10px}
+.kind{font-size:11.5px;font-weight:600;letter-spacing:.02em;border-radius:999px;padding:2px 9px;color:var(--ink-2);background:var(--surface-2);border:1px solid var(--line)}
+.kind.new{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 25%,var(--line))}
+"""
+
+
+def news_page(lang: str = "zh") -> HTMLResponse:
+    from gw import news
+    lg = "en" if lang == "en" else "zh"
+    to, label = ("zh", "中文") if lg == "en" else ("en", "English")
+    ki = 0 if lg == "zh" else 1
+    items = "".join(f'<article class="item" id="{n["date"]}"><div class="meta"><time>{n["date"]}</time>'
+                    f'<span class="kind {n.get("kind", "")}">{news.KINDS.get(n.get("kind"), ("", ""))[ki]}</span></div>'
+                    f'<h2><span class="dot {n["tone"]}"></span>{n[lg][0]}</h2><p>{n[lg][1]}</p></article>' for n in news.NEWS)
+    title, back = ("更新日志", "返回") if lg == "zh" else ("What's new", "Back")
+    body = f"""<div class="doc">
+<div class="top"><a href="/"><img src="{LOGO}" alt=""></a><b>joblander</b><span class="sp"></span>
+  <a class="tbtn" href="/_gw/news?lang={to}">{icon('globe', 14)}{label}</a>
+  <button class="tbtn" onclick="jlTheme()" aria-label="Theme">{icon('moon', 14)}</button></div>
+<h1>{title}</h1>
+{items or ('<p>暂无公告。</p>' if lg == 'zh' else '<p>No updates yet.</p>')}
+<p style="margin-top:28px"><a href="/">← {back}</a></p>
+</div><script>{THEME_TOGGLE_JS}</script>"""
+    return _doc(f"joblander · {title}", body, NEWS_CSS, lang=lg)
+
+
 def consent(lang: str = "zh") -> HTMLResponse:
     lg = "en" if lang == "en" else "zh"
     t, p = _CONSENT[lg], _PRIV[lg]
@@ -708,7 +996,7 @@ def consent(lang: str = "zh") -> HTMLResponse:
 <h1>{t['h1']}</h1><p>{t['lead']}</p><ul>{pts}</ul>
 <form method="post" action="/_gw/consent">
   <label><input type="checkbox" id="ok" onchange="document.getElementById('go').disabled=!this.checked">
-    <span>{t['check']}</span></label>
+    <span>{t['check']}</span></label>{_analytics_choice(t)}
   <div class="row"><button class="btn" id="go" disabled>{t['go']}</button>
     <a class="no" href="/auth/logout">{t['no']}</a></div>
 </form></div>"""

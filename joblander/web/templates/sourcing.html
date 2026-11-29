@@ -1,30 +1,36 @@
 {% extends "base.html" %}
 {% block title %}{{ _('新机会') }} · joblander{% endblock %}
 {% block main %}
-{% macro leadrow(p) %}
+{% macro leadrow(p, in_target=False, show_co=False) %}
 {% set f = (p.fit or {}).get('fit') %}
 {% set flags = [] %}
 {% if p.dedupe.verdict in ('duplicate','group_conflict') %}{% set _void = flags.append('dup') %}{% endif %}
-{% if not f or f <= 2 %}{% set _void = flags.append('lowfit') %}{% endif %}
-<div class="row prop-lead" data-file="{{ p._file }}" data-flags="{{ flags|join(',') }}">
+{% if (not f or f <= 2) and not p.manual %}{% set _void = flags.append('lowfit') %}{% endif %}
+<div class="row prop-lead" data-file="{{ p._file }}" data-flags="{{ flags|join(',') }}" data-q="{{ ((p.lead.company or '') ~ ' ' ~ (p.lead.position or '') ~ ' ' ~ (p.lead.location or '') ~ ' ' ~ ((p.fit or {}).get('why') or ''))|lower }}">
   <input type="checkbox" class="psel" onchange="selCount()" style="width:auto;margin-top:4px">
   <span class="pill {{ 'teal' if f and f>=4 else 'amber' if f==3 else 'gray' }}" style="margin-top:2px">{{ f or '—' }}/5</span>
   <div class="body">
-    <b style="font-weight:600">{{ p.lead.position or '—' }}</b>
-    {% if p.lead.target %}<span class="pill teal">{{ _('目标公司') }}</span>{% else %}<span class="pill gray">{{ p.source_hint }}</span>{% endif %}
+    {% if show_co %}<b style="font-weight:600">{{ p.lead.company or _('公司未披露') }}</b> · {% endif %}<b style="font-weight:600">{{ p.lead.position or '—' }}</b>
+    {% if p.lead.target %}{% if not in_target %}<span class="pill teal">{{ _('目标公司') }}</span>{% endif %}{% else %}<span class="pill gray">{{ p.source_hint }}</span>{% endif %}
     <span class="note" style="margin:0" title="{{ _('进入待入池的时间') }}">{{ _('入库') }} {{ p._created or '—' }}</span>
     {% if p.dedupe.verdict == 'group_conflict' %}<span class="pill amber">{{ _('集团冲突：') }}{{ p.dedupe.active_members|join('、') }}</span>{% endif %}
     {% if p.lead.urls %}<a class="note" href="{{ p.lead.urls[0] }}" target="_blank">JD ↗</a>{% endif %}
     {% if (p.fit or {}).get('why') %}<div class="meta">{{ p.fit.why }}</div>{% endif %}
+    {% set nmore = ((p.fit or {}).get('req_gaps') or [])|length + ((p.fit or {}).get('flags') or [])|length %}
+    {% if nmore or p.lead.comp_mentions or p.lead.market_ref %}
+    <div class="lead-more">
     {% for g in (p.fit or {}).get('req_gaps') or [] %}
     <div class="meta" style="color:{{ 'var(--red)' if g.verdict=='不符' else 'var(--amber)' }}">{{ '⛔' if g.verdict=='不符' else '❓' }} {{ g.req }} — {{ g.note }}</div>
     {% endfor %}
     {% for fl in (p.fit or {}).get('flags') or [] %}<div class="meta warnln">{{ icon("alert", 13) }}{{ fl }}</div>{% endfor %}
     {% if p.lead.comp_mentions %}<div class="meta">{{ icon("coins", 13) }}{{ p.lead.comp_mentions | join('；') }}</div>{% endif %}
     {% if p.lead.market_ref %}<div class="meta">📊 {{ p.lead.market_ref }}</div>{% endif %}
+    </div>
+    <button type="button" class="more-tg" onclick="this.closest('.prop-lead').classList.toggle('open')">{% if nmore %}{{ _('展开详情（{n} 条要求 / 风险）', n=nmore) }}{% else %}{{ _('展开详情') }}{% endif %}</button>
+    {% endif %}
   </div>
   <button class="btn pri" onclick="post('/api/proposal/apply',{file:'{{ p._file }}'},{btn:this,ok:{{ _('已入池')|jsq }},reload:true})" title="{{ _('tracker 建行（线索列）+ 建公司档案') }}">{{ _('批准入池') }}</button>
-  <button class="btn danger" onclick="post('/api/proposal/reject',{file:'{{ p._file }}'},{btn:this,ok:{{ _('已否决')|jsq }},reload:true})">{{ _('否决') }}</button>
+  <button class="btn danger" onclick="rejectAsk(this,'{{ p._file }}')">{{ _('否决') }}</button>
 </div>
 {% endmacro %}
 
@@ -42,7 +48,7 @@
   <button class="btn pri" onclick="dlg('dlg-intake')">{{ _('＋ 贴入') }}</button>
 </div>
 <h1>{{ _('新机会') }}</h1>
-<div class="sub">{{ _('每晚 02:30 按你的偏好搜 {src} 的新岗位 → 去重 → 对照弹药库打匹配分、初筛硬性要求 → 在这里等你决定入不入池。', src='MyCareersFuture' ~ (_(' 和 LinkedIn') if features.linkedin else '') ~ (_('，以及目标公司的招聘页') if prefs.get('targets') else '')) }}</div>
+<div class="sub">{{ _('每晚 02:30 按你的偏好搜 {src} 的新岗位 → 去重 → 对照弹药库打匹配分、初筛硬性要求 → 在这里等你决定入不入池。', src=(('MyCareersFuture' ~ (_(' 和 LinkedIn') if features.linkedin else '')) if mcf_on else 'LinkedIn') ~ (_('，以及目标公司的招聘页') if prefs.get('targets') else '')) }}</div>
 
 {% if prefs.get('guessed') %}
 <div class="card tint-amber" style="margin-bottom:16px">
@@ -60,7 +66,7 @@
 {% endif %}
 
 <div class="scanbar">
-  <span>{{ _('MCF 上次') }} <b class="num">{% if mcf_last %}{{ mcf_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>
+  {% if mcf_on %}<span>{{ _('MCF 上次') }} <b class="num">{% if mcf_last %}{{ mcf_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>{% endif %}
   {% if features.linkedin %}<span>{{ _('LinkedIn 上次') }} <b class="num">{% if li_last %}{{ li_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>{% endif %}
   {% if prefs.get('targets') %}<span>{{ _('目标公司上次') }} <b class="num">{% if tg_last %}{{ tg_last.ts[:16].replace('T',' ') }}{% else %}—{% endif %}</b></span>{% endif %}
   <button class="btn pri" onclick="post('/api/sourcing/scan',{days:2},{btn:this})">{{ _('↻ 立即搜') }}</button>
@@ -70,9 +76,54 @@
   <span class="note" style="margin:0">{{ _('后台任务——点完随便去哪，右下角看进度，完成自动刷新') }}</span>
 </div>
 
+{% if pasted or targets or good or low %}
+<div class="lead-find">
+  {{ icon("search", 15) }}<input type="search" id="lead-q" placeholder="{{ _('筛选：公司、岗位、地点……（按 / 快速定位）') }}" autocomplete="off" oninput="leadFind(this.value)">
+  <span class="note" id="lead-q-n"></span>
+</div>
+{% endif %}
+{% if pasted %}
+<h2 id="mine" style="scroll-margin-top:84px">{{ _('你贴入的（{n} 条）', n=pasted|length) }}</h2>
+<div class="card" style="margin-bottom:18px;padding:10px 16px">
+  {% for p in pasted %}{{ leadrow(p, show_co=True) }}{% endfor %}
+</div>
+{% endif %}
+{% if targets %}
+<h2 id="targets">{{ _('目标公司') }} <span class="note" style="text-transform:none;letter-spacing:0;font-weight:400">{{ _('{a} 家 · {b} 个岗位待你决定', a=targets|length, b=target_n) }}</span></h2>
+<div class="tgrid">
+{% for g in targets %}{% set st = g.st %}
+<div class="card tcard {{ 'has' if g['items'] else 'none' }}">
+  <div class="thd">
+    <b>{{ g.name }}</b>
+    {% if st.board_url %}<a class="note" href="{{ st.board_url }}" target="_blank">{{ _('招聘页') }} ↗</a>
+    {% elif st.ts and not st.error and not st.tracked %}<span class="pill amber" title="{% if st.unsupported_url %}{{ _('这个招聘页的系统暂时读不了，改按公司名搜 LinkedIn / MCF') }} ｜ {% endif %}{{ _('认不出它的招聘系统（Workday 等），改用公司名搜 LinkedIn / MCF——可能漏岗。贴它的招聘页链接（Greenhouse / Lever / Ashby）可以修正。') }}">{{ _('部分覆盖') }}</span>{% endif %}
+    <span class="sp"></span>
+    {% if g['items'] %}<span class="pill teal">{{ _('{n} 个待决定', n=g['items']|length) }}</span>{% endif %}
+  </div>
+  {% if st.ts and not st.error and not st.tracked %}<div class="meta tstat">{{ _('在招 {a} · 你的地点 {b} · 累计挑出 {d}', a=st.total or 0, b=st.local or 0, d=st.proposed_total or st.proposed or 0) }} · {{ _('上次') }} {{ st.ts[5:16].replace('T',' ') }}</div>{% endif %}
+  {% if g['items'] %}
+    {% for p in g['items'] %}{{ leadrow(p, True) }}{% endfor %}
+  {% else %}
+  <div class="tempty">
+    {% if g.stale %}<b>{{ _('结果是按旧设置搜的') }}</b><span>{{ _('搜索偏好改过（或系统升级过），上面的数字可能已经不准。') }}</span>
+      <div style="margin-top:6px"><button class="btn pri" onclick="post('/api/sourcing/targets/rescan',{},{btn:this})">{{ _('↻ 按新设置重搜') }}</button></div>
+    {% elif st.error %}<b style="color:var(--red)">{{ _('上次没搜成') }}</b><span>{{ st.error }}{{ _('——下次「立即搜」或今晚自动重试。') }}</span>
+    {% elif st.tracked %}<b>{{ _('已在你的战线里') }}</b><span>{{ _('（{c}）去作战室看它的进展；不再重复提岗位。', c=st.tracked) }}</span>
+    {% elif not st.ts %}<b>{{ _('还没搜过') }}</b><span>{{ _('点上面的「立即搜」，或等今晚自动搜。') }}</span>
+    {% elif not st.total %}<b>{{ _('没找到在招岗位') }}</b><span>{% if st.unsupported_url %}{{ _('这个招聘页的系统暂时读不了，已按公司名「{n}」搜 LinkedIn / MCF，也没搜到。', n=g.name) }}{% elif st.ats %}{{ _('它的招聘页现在没有挂岗位。每晚继续盯。') }}{% else %}{{ _('按公司名「{n}」在 LinkedIn / MCF 没搜到。检查一下拼写，或贴它的招聘页链接（Greenhouse / Lever / Ashby 最准）。', n=g.name) }}{% endif %}</span>
+    {% elif not st.local %}<b>{{ _('地点对不上') }}</b><span>{{ _('它在招 {a} 个，但都不在「{l}」。想放宽就去下方改「地点」。', a=st.total, l=(prefs.get('locations') or st.locs or [])|join(' / ')) }}</span>
+    {% else %}<b>{{ _('暂时没有适合你的岗位') }}</b><span>{{ _('你的地点在招 {b} 个都看过了，没有对口的。每晚继续盯，新挂出来的合适岗位会第一时间出现在这里。', b=st.local) }}</span>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+</div>
+<h2>{{ _('其他新机会（{n} 岗 · 按公司聚合，已在库公司不出现在这里）', n=total) }}</h2>
+{% else %}
 <h2>{{ _('待入池（{n} 岗 · 按公司聚合，已在库公司不出现在这里）', n=total) }}</h2>
+{% endif %}
 {% if good or low %}
-<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+<div class="batchbar">
   <button class="btn" onclick="selBy('lowfit')">{{ _('选低匹配') }}</button>
   <button class="btn" onclick="selBy('all')">{{ _('全选') }}</button>
   <button class="btn" onclick="selBy('')">{{ _('清除') }}</button>
@@ -136,8 +187,9 @@
 
   <div class="card">
     <h2 style="margin-top:0">{{ _('渠道') }}</h2>
-    <div class="row"><span class="when">{{ _('自动') }}</span><div class="body"><b>MyCareersFuture</b>
-      <div class="meta">{{ _('每晚 02:30 按偏好关键词抓新岗') }}{% if mcf_last %} ｜ {{ _('上次抓 {a} 提 {b}', a=mcf_last.payload.fetched, b=mcf_last.payload.proposed) }}{% endif %}</div></div></div>
+    <div class="row"><span class="when">{{ _('自动') if mcf_on else _('不适用') }}</span><div class="body"><b>MyCareersFuture</b>
+      {% if mcf_on %}<div class="meta">{{ _('每晚 02:30 按偏好关键词抓新岗') }}{% if mcf_last %} ｜ {{ _('上次抓 {a} 提 {b}', a=mcf_last.payload.fetched, b=mcf_last.payload.proposed) }}{% endif %}</div>
+      {% else %}<div class="meta">{{ _('只有新加坡的岗位；你的地点偏好里没有新加坡，所以不搜') }}</div>{% endif %}</div></div>
     {% if features.linkedin %}
     <div class="row"><span class="when">{{ _('自动') }}</span><div class="body"><b>LinkedIn</b>
       <div class="meta">{{ _('每晚按关键词 × 首选地点搜近 48h 公开职位') }}{% if li_last %} ｜ {{ _('上次抓 {a} 提 {b}', a=li_last.payload.fetched, b=li_last.payload.proposed) }}{% endif %} ｜ <a href="/settings#features">{{ _('可在设置里关') }}</a></div></div></div>
@@ -186,6 +238,28 @@ function selBy(flag){
   });
   selCount();
 }
+// 快速筛选：只在本页已有的机会里找（不发请求）；没命中的公司卡整张藏起来，命中在「低匹配」里就展开
+function leadFind(q){
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  document.querySelectorAll('.prop-lead').forEach(r => {
+    const hit = words.every(w => (r.dataset.q || '').includes(w));
+    r.hidden = !hit; if (hit) shown++;
+  });
+  document.querySelectorAll('.card').forEach(c => {
+    const rows = c.querySelectorAll('.prop-lead');
+    if (rows.length) c.hidden = words.length > 0 && ![...rows].some(r => !r.hidden);
+  });
+  if (words.length) document.querySelectorAll('details').forEach(d => {
+    if ([...d.querySelectorAll('.prop-lead')].some(r => !r.hidden)) d.open = true;
+  });
+  document.getElementById('lead-q-n').textContent = words.length ? {{ _('{n} 条匹配')|jsq }}.replace('{n}', shown) : '';
+}
+document.addEventListener('keydown', e => {
+  const q = document.getElementById('lead-q');
+  if (q && e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); }
+  if (q && e.key === 'Escape' && document.activeElement === q) { q.value = ''; leadFind(''); q.blur(); }
+});
 function selCount(){
   const el = document.getElementById('seln');
   if (el) el.textContent = document.querySelectorAll('.psel:checked').length;

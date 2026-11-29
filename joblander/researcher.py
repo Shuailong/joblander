@@ -51,6 +51,20 @@ def _check_public_url(url: str) -> None:
             raise ValueError(f"拒绝抓取非公网地址：{host} → {ip}")
 
 
+class _PublicOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """跟随重定向前重新检查目标：公网页面 302 到内网地址，同样拒绝。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def safe_urlopen(req: urllib.request.Request, timeout: float = 20):
+    """抓外部链接统一走这里：首个地址与每一跳重定向都必须是公网地址。"""
+    _check_public_url(req.full_url)
+    return urllib.request.build_opener(_PublicOnlyRedirect()).open(req, timeout=timeout)
+
+
 def fetch_url(url: str, timeout: int = 20) -> str:
     """公开页面抓取 → 保留块结构的 markdown 风格文本（登录态站点走浏览器人工贴入）。
     v0 曾把全部空白折叠成一整行——LLM 无所谓，人没法读（2026-08-11 JD 快照报障）。"""
@@ -59,7 +73,7 @@ def fetch_url(url: str, timeout: int = 20) -> str:
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                       "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
         "Accept-Language": "en-US,en;q=0.9,zh;q=0.8"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with safe_urlopen(req, timeout=timeout) as resp:
         html = resp.read().decode("utf-8", errors="replace")
     return _html_to_md(html)
 
@@ -307,7 +321,9 @@ def diligence(cfg, llm, company: str, context: str = "", jd_text: str = "",
 
     # MCF 结构化薪酬证据（不算喂料——零输入照样盲扫）：搜不到就算了，不阻塞
     pos = re.search(r"目标岗位：([^；;]+)", context or "")
-    mcf = _mcf_salary_page(company, position=pos.group(1).strip() if pos else "")
+    from joblander.region import singapore_market
+    mcf = (_mcf_salary_page(company, position=pos.group(1).strip() if pos else "")
+           if singapore_market(cfg) else None)      # 新加坡政府挂牌薪资：别的市场用不上
     if mcf is not None:
         pages.append(mcf)
 

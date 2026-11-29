@@ -34,7 +34,7 @@
   <div style="display:flex;gap:8px">
     <input id="su-tc" type="number" min="0" step="1000" value="{{ quote.amount or '' }}" placeholder="{{ _('例如 250000') }}" style="max-width:200px">
     <select id="su-cur" style="max-width:110px">
-      {% for c in currencies %}<option {{ 'selected' if c == (quote.currency or 'SGD') }}>{{ c }}</option>{% endfor %}
+      {% for c in currencies %}<option {{ 'selected' if c == (quote.currency or cur_default) }}>{{ c }}</option>{% endfor %}
     </select>
   </div>
   <div class="note">{{ _('对外报价的锚点。Offer 对比按它算差距，屏幕上只显示百分比。') }}</div>
@@ -81,10 +81,22 @@
   <div class="row"><div class="body"><b id="me-email">—</b>
     <div class="meta">{{ _('用 Google 登录') }}</div></div>
     <a class="btn" href="/auth/logout">{{ icon("logout", 14) }}{{ _('退出登录') }}</a></div>
-  <div class="row"><div class="body"><b>{{ _('AI 额度') }}</b>
-    <div class="meta"><span id="me-credit">—</span> ｜ {{ _('评分、定制简历、brief 等 AI 生成按实际用量扣；用完找邀请你的朋友加。') }}</div>
+  <div class="row" id="me-plan" hidden><div class="body"><b>{{ _('套餐') }}</b>
+    <div class="meta" id="me-plan-meta"></div>
+    <div id="me-plan-btns" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div></div></div>
+  <div class="row" id="me-credit-row"><div class="body"><b>{{ _('AI 额度') }}</b>
+    <div class="meta"><span id="me-credit">—</span> ｜ {{ _('评分、定制简历、brief 等 AI 生成按实际用量扣。') }}</div>
     <div class="meter" id="me-meter"><i style="width:0"></i></div></div>
-    <a class="btn" href="/_gw/account">{{ _('用量明细') }}</a></div>
+    <a class="btn" href="/_gw/account">{{ _('用量与额度记录') }}</a></div>
+  <div class="row" id="me-byok" hidden><div class="body"><b>{{ _('自带 OpenAI API key') }}</b>
+    <div class="meta" id="me-byok-meta">{{ _('填上自己的 key，AI 记在你的 OpenAI 账户上，不扣额度。加密保存，网关本身解不开。') }}</div></div>
+    <a class="btn" href="/_gw/byok" id="me-byok-btn">{{ _('设置') }}</a></div>
+  <div class="row" id="me-pay" hidden><div class="body"><b>{{ _('付费续用') }}</b>
+    <div class="meta" id="me-pay-meta"></div></div>
+    <button class="btn pri" id="me-pay-btn">{{ _('去付款') }}</button></div>
+  <div class="row" id="me-req-row"><div class="body"><b>{{ _('申请更多额度') }}</b>
+    <div class="meta" id="me-req">{{ _('写几句你在用它做什么、哪里好用哪里不好用；批准后额度自动到账，并发邮件告诉你。') }}</div></div>
+    <button class="btn" id="me-req-btn" onclick="dlg('dlg-credit')">{{ _('申请') }}</button></div>
   <div class="row" id="me-admin" hidden><div class="body"><b>{{ _('管理后台') }}</b>
     <div class="meta">{{ _('用户、用量、邀请与反馈——只有管理员看得到这一行。') }}</div></div>
     <a class="btn" href="/_gw/admin">{{ _('打开') }}</a></div>
@@ -99,7 +111,72 @@ jlMe.then(me => {
   m.firstElementChild.style.width = (me.credit_usd > 0 ? Math.min(100, me.balance_usd / me.credit_usd * 100) : 0) + '%';
   m.classList.toggle('low', me.low);
   document.getElementById('me-admin').hidden = !me.admin;
+  if (me.plan) {                                             // 订阅模式：套餐替代额度、付费续用与额度申请
+    ['me-credit-row', 'me-pay', 'me-req-row'].forEach(id => { const e = document.getElementById(id); if (e) e.hidden = true; });
+    const P = me.plan, row = document.getElementById('me-plan'), meta = document.getElementById('me-plan-meta');
+    const btns = document.getElementById('me-plan-btns'), day = ts => new Date(ts * 1000).toLocaleDateString();
+    const names = {pro: 'Pro', byok: {{ _('自带 key')|jsq }}, founding: {{ _('创始用户')|jsq }}};
+    row.hidden = false;
+    if (P.state === 'trial') meta.textContent = {{ _('免费试用中，还剩 {n} 天（到 {d}）。之后订阅才能继续用 AI 与夜间搜岗。')|jsq }}
+      .replace('{n}', P.days_left).replace('{d}', day(P.until));
+    else if (P.state === 'admin') meta.textContent = {{ _('管理员：不受限制。')|jsq }};
+    else if (P.state === 'expired') { meta.textContent = {{ _('免费试用已结束：AI 与夜间搜岗暂停，数据照常可看、可导出。订阅后立即恢复。')|jsq }}; meta.style.color = 'var(--red)'; }
+    else meta.textContent = {{ _('{name}：已付到 {d}，到期自动续费，随时可取消。')|jsq }}.replace('{name}', names[P.state]).replace('{d}', day(P.until));
+    const desc = {pro: {{ _('Pro · {p}/月 · AI 由 Joblander 提供')|jsq }}, byok: {{ _('自带 key · {p}/月 · 用你的 OpenAI key，不限用量')|jsq }},
+                  founding: {{ _('创始用户 · {p}/月 · 同 Pro，价格锁定，限前 20 位')|jsq }}};
+    if (!['pro', 'byok', 'founding', 'admin'].includes(P.state)) {
+      ['founding', 'pro', 'byok'].forEach(k => {
+        if (!P.links[k]) return;
+        const b = document.createElement('button');
+        b.className = 'btn' + (k === 'founding' ? ' pri' : ''); b.type = 'button';
+        b.textContent = desc[k].replace('{p}', P.prices[k]);
+        b.onclick = () => { try { fetch('/_gw/pay-click', {method: 'POST', keepalive: true}); } catch (e) {}
+          window.open(P.links[k], '_blank', 'noopener'); toast({{ _('付款完成后几秒内自动开通，会发邮件告诉你')|jsq }}); };
+        btns.append(b);
+      });
+    }
+    if (P.portal) {
+      const a = document.createElement('a');
+      a.className = 'btn'; a.href = P.portal; a.target = '_blank'; a.rel = 'noopener'; a.textContent = {{ _('管理订阅（改卡 / 取消）')|jsq }};
+      btns.append(a);
+    }
+  }
+  if (me.byok) {                                             // 网关配了 BYOK 才有这一项
+    document.getElementById('me-byok').hidden = false;
+    const st = me.byok.status, meta = document.getElementById('me-byok-meta');
+    if (st === 'active') {
+      meta.textContent = {{ _('正在使用你自己的 key（末 4 位 {k}）：AI 不扣额度。')|jsq }}.replace('{k}', me.byok.last4);
+      document.getElementById('me-byok-btn').textContent = {{ _('管理')|jsq }};
+    } else if (st === 'invalid' || st === 'quota') {
+      meta.textContent = st === 'invalid' ? {{ _('你的 key（末 4 位 {k}）已失效，AI 暂停——换一把或删掉改用额度。')|jsq }}.replace('{k}', me.byok.last4)
+        : {{ _('你的 OpenAI 账户没余额了（key 末 4 位 {k}），AI 暂停——充值后重新启用。')|jsq }}.replace('{k}', me.byok.last4);
+      meta.style.color = 'var(--red)';
+      document.getElementById('me-byok-btn').textContent = {{ _('处理')|jsq }};
+    }
+  }
+  if (me.pay) {
+    document.getElementById('me-pay').hidden = false;
+    document.getElementById('me-pay-meta').textContent = {{ _('{p} 一次，加 ${c} AI 额度。付款后一般 12 小时内开通，开通后发邮件告诉你。')|jsq }}
+      .replace('{p}', me.pay.price).replace('{c}', me.pay.credit_usd);
+    document.getElementById('me-pay-btn').onclick = () => jlPay(me.pay);
+    document.getElementById('me-req-row').hidden = true;    // 开放付费后不再受理免费申请
+  }
+  reqState(me.request);
 });
+// 额度申请的状态：待批时按钮变灰；批过 / 没批的结果留在这一行，提交后由 base.html 的对话框发事件刷新
+function reqState(r){
+  if (!r) return;
+  const meta = document.getElementById('me-req'), btn = document.getElementById('me-req-btn');
+  const day = ts => new Date(ts * 1000).toLocaleDateString();
+  const pending = r.status === 'pending';
+  btn.disabled = pending;
+  btn.textContent = pending ? {{ _('已申请')|jsq }} : {{ _('申请')|jsq }};
+  if (pending) meta.textContent = {{ _('{d} 已提交，等待批准——批了会发邮件告诉你。')|jsq }}.replace('{d}', day(r.at));
+  else if (r.status === 'approved') meta.textContent = {{ _('上次申请（{d}）已批，追加了 ${a}。还需要可以再申请。')|jsq }}
+    .replace('{d}', day(r.at)).replace('{a}', r.amount_usd);
+  else meta.textContent = {{ _('上次申请（{d}）这次没批。有疑问可以点「反馈」问问。')|jsq }}.replace('{d}', day(r.at));
+}
+document.addEventListener('jl-credit-req', e => reqState(e.detail));
 </script>
 {% endif %}
 
@@ -113,6 +190,41 @@ jlMe.then(me => {
     <a class="btn" href="/_gw/privacy" target="_blank">{{ _('隐私说明') }}</a>{% endif %}
   </div>
 </div>
+{% if cloud %}
+<div class="card setup-step" id="analytics-card" style="margin-bottom:14px" hidden>
+  <div class="row"><div class="body"><b>{{ _('帮助改进产品（行为数据）') }}</b>
+    <div class="meta">{{ _('记录你的使用行为：IP 与城市级位置、页面访问、操作结果与耗时。不含公司名、简历或任何你写的文字。关闭后立即停止记录，已记录的 30 天内删除，所有功能照常可用。') }}</div>
+    <div class="meta" id="analytics-state"></div></div></div>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:10px">
+    <input type="checkbox" id="analytics-on" onchange="setAnalytics(this)">
+    <span>{{ _('允许记录我的使用行为') }}</span></label>
+</div>
+<script>
+// 隐私 v2 才有这一项（网关 /_gw/me 返回 analytics）；v1 的部署这张卡片不显示
+function analyticsState(a){
+  const st = document.getElementById('analytics-state');
+  document.getElementById('analytics-on').checked = a.on;
+  if (!a.on) st.textContent = {{ _('已关闭：不记录你的使用行为。')|jsq }};
+  else if (!a.active && a.starts) st.textContent = {{ _('已开启，{d} 起开始记录（在这之前随时可以关闭）。')|jsq }}
+    .replace('{d}', new Date(a.starts * 1000).toLocaleString([], {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}));
+  else st.textContent = {{ _('已开启：正在记录，随时可以关闭。')|jsq }};
+}
+(window.jlMe || Promise.resolve(null)).then(me => {
+  if (!me || !me.analytics) return;
+  document.getElementById('analytics-card').hidden = false;
+  analyticsState(me.analytics);
+});
+async function setAnalytics(box){
+  box.disabled = true;
+  const fd = new FormData(); fd.append('on', box.checked ? '1' : '0');
+  const r = await fetch('/_gw/analytics', {method: 'POST', body: fd});
+  const out = r.ok ? await r.json() : null;
+  box.disabled = false;
+  if (out && out.analytics) { analyticsState(out.analytics); toast(out.analytics.on ? {{ _('已开启')|jsq }} : {{ _('已关闭，已记录的行为数据会在 30 天内删除')|jsq }}); }
+  else { box.checked = !box.checked; toast({{ _('没保存成功，稍后再试')|jsq }}); }
+}
+</script>
+{% endif %}
 
 {% if cloud %}
 <h2 id="danger">{{ _('危险操作') }}</h2>

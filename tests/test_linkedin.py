@@ -87,3 +87,27 @@ def test_linkedin_off_or_blocked_never_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "linkedin_search", blocked)
     monkeypatch.setattr(S, "source_mcf", lambda cfg, llm, days=2: [])
     assert S.source_all(cfg, MockLLM([])) == {"mcf": 0, "linkedin": 0, "targets": 0}
+
+
+def test_linkedin_drops_off_location_cards_before_scoring(tmp_path, monkeypatch):
+    """LinkedIn 放宽了地点时（偏一点的城市尤其多）：卡片地点不在偏好里的不拉详情、不评分、不推给用户。"""
+    cfg = _cfg(tmp_path)
+    S.save_prefs(cfg, {"locations": ["Skegness", "United Kingdom"]})
+    cards = [
+        {"id": "a", "title": "Backend Engineer", "company": "UkCo", "location": "London, England, United Kingdom",
+         "posted": "2099-01-01", "url": "ua"},
+        {"id": "b", "title": "Backend Engineer", "company": "UsCo", "location": "Austin, TX",
+         "posted": "2099-01-01", "url": "ub"},
+        {"id": "c", "title": "Backend Engineer", "company": "BlankCo", "location": "",
+         "posted": "2099-01-01", "url": "uc"},
+    ]
+    monkeypatch.setattr(S, "linkedin_search", lambda kw, loc, hours=48, start=0: cards)
+    details, scored = [], []
+    monkeypatch.setattr(S, "_li_get", lambda url, timeout=20: details.append(url) or DETAIL)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr(S, "assess_fit", lambda cfg, llm, lead, jd_text="": scored.append(lead["company"]) or {"fit": 4})
+    outs = S.source_linkedin(cfg, MockLLM([]))
+    assert sorted(scored) == ["BlankCo", "UkCo"]                      # 美国的岗位没评分；没写地点的照旧
+    assert len(outs) == 2 and len(details) == 2
+    log = (cfg.workspace_dir / "08-events" / "event-log.jsonl").read_text()
+    assert '"off_location"' in log

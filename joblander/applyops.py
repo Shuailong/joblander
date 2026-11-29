@@ -55,25 +55,54 @@ def _append_projection(cfg, page: dict[str, Any]) -> None:
     proj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+# 解析过的提案：(账户, 路径) → (修改时间, 大小, 内容)。侧栏角标每页都要数一遍待入池，
+# 云端每读一个文件是一次数据库往返——文件没变就不再读（改了 mtime / 大小就自动重读）。
+_PENDING_CACHE: dict[tuple[str, str], tuple[int, int, dict[str, Any]]] = {}
+
+
 def list_pending(cfg) -> list[dict[str, Any]]:
+    import copy
+    from datetime import datetime
+
+    from joblander.storage.cloudpath import read_texts
+    from joblander.tenancy import tenant_id
+    tid = tenant_id()
     out = []
+    seen: set[tuple[str, str]] = set()
+    listed = []                                             # (目录, 文件, stat)
     for d in ("11-shadow", "12-intake"):
         base = cfg.workspace_dir / d
         if not base.exists():
             continue
         for f in sorted(base.glob("*.json"), reverse=True):
             try:
-                data = json.loads(f.read_text(encoding="utf-8"))
-            except Exception:
+                listed.append((d, f, f.stat()))
+            except OSError:
                 continue
-            if data.get("approved") is None:
-                data["_file"] = str(f)
-                data["_dir"] = d
-                from datetime import datetime, timedelta, timezone
-                data["_created"] = datetime.fromtimestamp(
-                    f.stat().st_mtime, SGT
-                ).strftime("%m-%d %H:%M")
-                out.append(data)
+
+    def fresh(f, st) -> bool:
+        hit = _PENDING_CACHE.get((tid, str(f)))
+        return bool(hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size)
+    # 缓存没命中的（进程刚起、或文件改过）一次批量读：云端逐个读是每个文件一个数据库事务——
+    # 168 条待批时，新实例上第一次打开首页要多等两秒多
+    miss = [(f, st) for _, f, st in listed if not fresh(f, st)]
+    for (f, st), text in zip(miss, read_texts([f for f, _ in miss])):
+        try:
+            _PENDING_CACHE[(tid, str(f))] = (st.st_mtime_ns, st.st_size, json.loads(text))
+        except (TypeError, ValueError):
+            continue                                        # 读不到 / 不是合法 JSON：跳过
+    for d, f, st in listed:
+        seen.add((tid, str(f)))
+        if not fresh(f, st):
+            continue
+        data = copy.deepcopy(_PENDING_CACHE[(tid, str(f))][2])
+        if data.get("approved") is None:
+            data["_file"] = str(f)
+            data["_dir"] = d
+            data["_created"] = datetime.fromtimestamp(st.st_mtime, SGT).strftime("%m-%d %H:%M")
+            out.append(data)
+    for k in [k for k in _PENDING_CACHE if k[0] == tid and k not in seen]:   # 已归档 / 删掉的不留
+        _PENDING_CACHE.pop(k, None)
     return out
 
 
@@ -99,7 +128,8 @@ def _proposal_file(cfg, proposal_path: str | Path) -> Path:
     这两个参数直接来自 web 表单（/api/proposal/apply|reject|amend_apply）。
     不夹紧的话，reject 会把任意 JSON 文件改写成带 approved:false 的内容，
     apply 还能顺着 jd_file 删掉 workspace 外的文件。"""
-    p = Path(proposal_path).expanduser().resolve()
+    from joblander.storage import ws_path
+    p = ws_path(cfg, proposal_path).expanduser().resolve()
     allowed = [(cfg.workspace_dir / d).resolve() for d in ("11-shadow", "12-intake")]
     if not any(p == a or a in p.parents for a in allowed):
         raise ValueError(f"提案路径越界：{p}（只允许 11-shadow / 12-intake 下的文件）")
@@ -411,6 +441,8 @@ def reject_proposal(cfg, proposal_path: str | Path, reason: str = "") -> dict[st
     proposal["approved"] = False
     if reason:
         proposal["reject_reason"] = reason
+        from joblander.sourcing import note_reject
+        note_reject(cfg, reason)                    # 累计他的否决原因，之后打分时更懂他在意什么
     pf.write_text(json.dumps(proposal, ensure_ascii=False, indent=1), encoding="utf-8")
     EventLog(cfg.workspace_dir / "08-events" / "event-log.jsonl").append(
         "proposal.rejected", "human", {"file": pf.name, "reason": reason})

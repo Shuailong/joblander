@@ -140,7 +140,7 @@
   </div>
   <div class="ft">
     <button class="btn pri" onclick="amendApply(this)" title="{{ _('按编辑框当前值写字段 + 条目入下方时间线 + 回写 Playbook 战况') }}">{{ _('批准执行（可先改字段）') }}</button>
-    <button class="btn danger" onclick="post('/api/proposal/reject',{file:'{{ p._file }}'},{btn:this,ok:{{ _('已否决')|jsq }},reload:true})" title="{{ _('不写入任何系统，只记账，可反悔') }}">{{ _('否决') }}</button>
+    <button class="btn danger" onclick="rejectAsk(this,'{{ p._file }}')" title="{{ _('不写入任何系统，只记账，可反悔') }}">{{ _('否决') }}</button>
   </div>
 </div>
 {% endfor %}
