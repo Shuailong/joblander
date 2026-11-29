@@ -197,7 +197,7 @@ def _usd(v: float) -> str:
 
 
 def mask(email: str) -> str:
-    """后台里显示的邮箱打码：用户名只留头两位和末位（liangshuailong@gmail.com → li•••g@gmail.com）。"""
+    """后台里显示的邮箱打码：用户名只留头两位和末位（alexchen@gmail.com → al•••n@gmail.com）。"""
     name, at, dom = str(email or "").partition("@")
     if len(name) <= 3:
         name = name[:1] + "•••"

@@ -737,11 +737,7 @@ if (document.documentElement.dataset.lang === 'zh') setLang('zh');
 })();
 </script>
 <script>
-window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-</script>
-<script defer src="/_vercel/insights/script.js"></script>
-<script>
-// 自有页面埋点（迁到 Google Cloud 后用；不记 IP、不设 Cookie）。在 Vercel 上 /_pv 不存在，请求被静默丢弃
+// 页面浏览埋点（网关 /_pv；不记 IP、不设 Cookie）
 (function () { try { var b = JSON.stringify({ p: location.pathname, r: document.referrer || "" });
   if (navigator.sendBeacon) navigator.sendBeacon("/_pv", b); else fetch("/_pv", { method: "POST", body: b, keepalive: true });
 } catch (e) {} })();
@@ -778,7 +774,7 @@ window.va = window.va || function () { (window.vaq = window.vaq || []).push(argu
     b.disabled = true;
     say('Thanks — already noted!', '谢谢，已经记下了！');
   }
-  function pingInterested(){                    // Custom Events 需要 Vercel Pro；免费版走真实 /interested/ 页面浏览量计数
+  function pingInterested(){                    // 「感兴趣」按一次 = /interested/ 页面一次浏览
     try {
       var f = document.createElement('iframe');
       f.style.display = 'none';

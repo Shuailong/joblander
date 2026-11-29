@@ -638,7 +638,7 @@ def test_home_screen_icons_are_public(store):
 
 def test_admin_masks_emails_and_charts_growth_and_tokens(store):
     from gw.admin import mask
-    assert mask("liangshuailong@gmail.com") == "li•••g@gmail.com" and mask("ab@x.com") == "a•••@x.com"
+    assert mask("alexchen@gmail.com") == "al•••n@gmail.com" and mask("ab@x.com") == "a•••@x.com"
     store.create("boss@x.com", 2.0)
     store.create("alice.wong@x.com", 2.0)
     store.set_status("alice.wong@x.com", "ready", machine_id="m_1")

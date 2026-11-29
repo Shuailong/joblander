@@ -242,7 +242,10 @@ def export_one(d: Path, u: dict, keep_running: bool) -> dict:
         return _export_from(d, u, tid, mid, keep_running and not temp, t0)
     finally:
         if temp and not DRY:
-            sh(["fly", "machine", "destroy", temp, "--force", "-a", FLY_USERS_APP], check=False, timeout=120)
+            try:                                              # 删慢了不该拖垮整批导出（机器随后自己会删掉）
+                sh(["fly", "machine", "destroy", temp, "--force", "-a", FLY_USERS_APP], check=False, timeout=300)
+            except Exception as e:                            # noqa: BLE001
+                print(f"  临时机器 {temp} 没删干净（{str(e)[:80]}），稍后手动 fly machine destroy", file=sys.stderr)
 
 
 def _export_from(d: Path, u: dict, tid: str, mid: str, keep_running: bool, t0: float) -> dict:
